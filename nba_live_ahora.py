@@ -72,6 +72,22 @@ BREF_TO_NBA = {
     "UTAH": "UTA",
 }
 
+DIVISION_MAP = {
+    "BOS": "Atlantic", "BKN": "Atlantic", "NYK": "Atlantic", "PHI": "Atlantic", "TOR": "Atlantic",
+    "CHI": "Central", "CLE": "Central", "DET": "Central", "IND": "Central", "MIL": "Central",
+    "ATL": "Southeast", "CHA": "Southeast", "MIA": "Southeast", "ORL": "Southeast", "WAS": "Southeast",
+    "DEN": "Northwest", "MIN": "Northwest", "OKC": "Northwest", "POR": "Northwest", "UTA": "Northwest",
+    "GSW": "Southwest", "LAC": "Southwest", "LAL": "Southwest", "PHX": "Southwest", "SAC": "Southwest",
+}
+
+DIVISION_RANK = {
+    "BOS": 2, "BKN": 5, "NYK": 3, "PHI": 1, "TOR": 4,
+    "CHI": 4, "CLE": 3, "DET": 1, "IND": 5, "MIL": 2,
+    "ATL": 2, "CHA": 5, "MIA": 1, "ORL": 3, "WAS": 4,
+    "DEN": 3, "MIN": 2, "OKC": 1, "POR": 4, "UTA": 5,
+    "GSW": 3, "LAC": 5, "LAL": 2, "PHX": 4, "SAC": 1,
+}
+
 
 def normalizar_equipo(tri):
     t = str(tri or "").strip().upper()
@@ -159,12 +175,23 @@ def obtener_partidos_fecha_espn(fecha_yyyymmdd):
 
             home = ""
             away = ""
+            pts_home = None
+            pts_away = None
             for c in comps:
                 tri = normalizar_equipo(((c.get("team") or {}).get("abbreviation")) or "")
+                sc_raw = c.get("score")
+                sc_val = None
+                if sc_raw is not None and str(sc_raw).strip() != "":
+                    try:
+                        sc_val = int(float(sc_raw))
+                    except Exception:
+                        sc_val = None
                 if c.get("homeAway") == "home":
                     home = tri
+                    pts_home = sc_val
                 elif c.get("homeAway") == "away":
                     away = tri
+                    pts_away = sc_val
             if away and home:
                 matchup = f"{away} @ {home}"
                 partidos.append(matchup)
@@ -173,6 +200,10 @@ def obtener_partidos_fecha_espn(fecha_yyyymmdd):
                 partidos_estado.append({
                     "game_id": ev_id,
                     "matchup": matchup,
+                    "away": away,
+                    "home": home,
+                    "pts_away": pts_away,
+                    "pts_home": pts_home,
                     "status_text": status_text,
                     "es_live": es_live,
                 })
@@ -181,10 +212,35 @@ def obtener_partidos_fecha_espn(fecha_yyyymmdd):
                         "event_id": ev_id,
                         "away": away,
                         "home": home,
+                        "pts_away": pts_away,
+                        "pts_home": pts_home,
                     })
     except Exception as e:
         print(f"Aviso calendario ESPN ({fecha_yyyymmdd}): {e}")
     return partidos, equipos, partidos_estado, finalizados
+
+
+def registrar_puntos_equipo_juego(team_pts_hist, gid, fecha_txt, tri, pts_anotados, pts_recibidos, rival="", es_local=None):
+    if not tri or pts_anotados is None or pts_recibidos is None:
+        return False
+    entry = team_pts_hist.setdefault(tri, {"juegos": []})
+    juegos = entry.setdefault("juegos", [])
+    existente = next((j for j in juegos if j.get("game_id") == gid), None)
+    if existente:
+        if rival and not existente.get("rival"):
+            existente["rival"] = rival
+        if es_local is not None and existente.get("es_local") is None:
+            existente["es_local"] = es_local
+        return False
+    juegos.append({
+        "game_id": gid,
+        "fecha": fecha_txt,
+        "pts_for": int(pts_anotados),
+        "pts_against": int(pts_recibidos),
+        "rival": rival,
+        "es_local": es_local,
+    })
+    return True
 
 
 def procesar_evento_espn(
@@ -204,6 +260,9 @@ def procesar_evento_espn(
     tg_3p,
     tg_ast,
     tg_reb,
+    team_pts_hist,
+    pts_away=None,
+    pts_home=None,
     solo_fotos=False,
 ):
     gid = f"ESPN_{ev_id}"
@@ -230,6 +289,7 @@ def procesar_evento_espn(
     cambio_3p = False
     cambio_ast = False
     cambio_reb = False
+    totales_por_equipo = {}
 
     for grp in players_groups:
         team_info = grp.get("team") or {}
@@ -257,15 +317,20 @@ def procesar_evento_espn(
         i_ast = labels.index("AST") if "AST" in labels else -1
         i_pts = labels.index("PTS") if "PTS" in labels else -1
 
+        suma_pts_equipo = 0
+
         for ath_entry in athletes:
-            if ath_entry.get("didNotPlay"):
-                continue
             ath = ath_entry.get("athlete") or {}
             pid_raw = ath.get("id")
             nombre = str(ath.get("displayName") or "").strip()
             headshot_url = str(((ath.get("headshot") or {}).get("href")) or "").strip()
             stats_arr = ath_entry.get("stats") or []
-            if not pid_raw or not nombre or not stats_arr:
+
+            if i_pts >= 0 and i_pts < len(stats_arr) and not ath_entry.get("didNotPlay"):
+                p_tmp, _ = parsear_hecho_o_intentado(stats_arr[i_pts])
+                suma_pts_equipo += p_tmp
+
+            if ath_entry.get("didNotPlay") or not pid_raw or not nombre or not stats_arr:
                 continue
 
             try:
@@ -386,7 +451,17 @@ def procesar_evento_espn(
                     })
                     cambio_reb = True
 
+        totales_por_equipo[tri] = suma_pts_equipo
+
     if not solo_fotos:
+        final_away = pts_away if pts_away is not None else totales_por_equipo.get(away)
+        final_home = pts_home if pts_home is not None else totales_por_equipo.get(home)
+        if away and home and final_away is not None and final_home is not None:
+            if registrar_puntos_equipo_juego(team_pts_hist, gid, fecha_txt, away, final_away, final_home, rival=home, es_local=False):
+                cambio_pts = True
+            if registrar_puntos_equipo_juego(team_pts_hist, gid, fecha_txt, home, final_home, final_away, rival=away, es_local=True):
+                cambio_pts = True
+
         if falta_pts:
             for t in (away, home):
                 if t:
@@ -432,6 +507,7 @@ def sincronizar_historial_espn(
     tg_3p,
     tg_ast,
     tg_reb,
+    team_pts_hist,
 ):
     procesados = 0
     faltan_fotos = (
@@ -460,7 +536,11 @@ def sincronizar_historial_espn(
                 and gid in games_ast
                 and gid in games_reb
             )
-            if ya_procesado and not faltan_fotos:
+            falta_pts_eq = (
+                ev.get("away") in TEAM_COLORS
+                and not any(j.get("game_id") == gid for j in (team_pts_hist.get(ev["away"], {}).get("juegos") or []))
+            )
+            if ya_procesado and not faltan_fotos and not falta_pts_eq:
                 continue
             try:
                 procesar_evento_espn(
@@ -480,7 +560,10 @@ def sincronizar_historial_espn(
                     tg_3p=tg_3p,
                     tg_ast=tg_ast,
                     tg_reb=tg_reb,
-                    solo_fotos=ya_procesado and faltan_fotos,
+                    team_pts_hist=team_pts_hist,
+                    pts_away=ev.get("pts_away"),
+                    pts_home=ev.get("pts_home"),
+                    solo_fotos=ya_procesado and not falta_pts_eq and faltan_fotos,
                 )
                 procesados += 1
                 time.sleep(0.2)
@@ -490,7 +573,169 @@ def sincronizar_historial_espn(
         cursor -= timedelta(days=1)
 
 
-def recalcular_jugadores_puntos(base, equipos_hoy):
+def calcular_resumen_puntos_equipos(team_pts_hist, tg_pts):
+    resumen = {}
+    equipos_todos = set(TEAM_COLORS.keys()) | set(team_pts_hist.keys()) | set(tg_pts.keys())
+    for eq in sorted(equipos_todos):
+        if eq not in TEAM_COLORS:
+            continue
+        juegos = (team_pts_hist.get(eq) or {}).get("juegos") or []
+        pj_eq = len(juegos) if juegos else int(tg_pts.get(eq, 0) or 0)
+        pts_for_tot = sum(int(x.get("pts_for", 0) or 0) for x in juegos)
+        pts_ag_tot = sum(int(x.get("pts_against", 0) or 0) for x in juegos)
+        ppg_eq = round(pts_for_tot / pj_eq, 1) if pj_eq > 0 and juegos else 0.0
+        opp_ppg = round(pts_ag_tot / pj_eq, 1) if pj_eq > 0 and juegos else 0.0
+        cp, cs, en = TEAM_COLORS.get(eq, ("#38bdf8", "#94a3b8", eq))
+        resumen[eq] = {
+            "equipo": eq,
+            "equipo_nombre": en,
+            "color_prim": cp,
+            "color_sec": cs,
+            "pj_equipo": pj_eq,
+            "pts_pg_equipo": ppg_eq,
+            "pts_contra_pg": opp_ppg,
+            "diff_pg": round(ppg_eq - opp_ppg, 1) if pj_eq > 0 and juegos else 0.0,
+        }
+    return resumen
+
+
+def serie_tiempo_ponderada(valores, decay=0.88):
+    if not valores:
+        return 0.0
+    n = len(valores)
+    num = 0.0
+    den = 0.0
+    for idx, val in enumerate(valores):
+        edad = (n - 1) - idx
+        peso = decay ** edad
+        num += float(val) * peso
+        den += peso
+    return (num / den) if den > 0 else 0.0
+
+
+def obtener_h2h_min_10(away, home, team_pts_hist, hoy_local):
+    cruces = []
+    seen_ids = set()
+    juegos_away = (team_pts_hist.get(away) or {}).get("juegos") or []
+    for j in juegos_away:
+        gid = j.get("game_id")
+        if gid and gid not in seen_ids and j.get("rival") == home:
+            seen_ids.add(gid)
+            es_loc = j.get("es_local")
+            if es_loc is False:
+                p_aw, p_hm = j.get("pts_for", 0), j.get("pts_against", 0)
+            elif es_loc is True:
+                p_aw, p_hm = j.get("pts_against", 0), j.get("pts_for", 0)
+            else:
+                p_aw, p_hm = j.get("pts_for", 0), j.get("pts_against", 0)
+            cruces.append({
+                "fecha": j.get("fecha", ""),
+                "pts_away": int(p_aw or 0),
+                "pts_home": int(p_hm or 0),
+            })
+
+    cursor = hoy_local
+    pasos = 0
+    while len(cruces) < 10 and cursor >= SEASON_START_DATE and pasos < 90:
+        _, _, _, finalizados = obtener_partidos_fecha_espn(cursor.strftime("%Y%m%d"))
+        for ev in finalizados:
+            ev_id = f"ESPN_{ev.get('event_id')}"
+            if ev_id in seen_ids:
+                continue
+            ev_away = ev.get("away")
+            ev_home = ev.get("home")
+            if {ev_away, ev_home} == {away, home} and ev.get("pts_away") is not None and ev.get("pts_home") is not None:
+                seen_ids.add(ev_id)
+                if ev_away == away and ev_home == home:
+                    p_aw, p_hm = int(ev["pts_away"]), int(ev["pts_home"])
+                else:
+                    p_aw, p_hm = int(ev["pts_home"]), int(ev["pts_away"])
+                cruces.append({
+                    "fecha": cursor.strftime("%d/%m/%Y"),
+                    "pts_away": p_aw,
+                    "pts_home": p_hm,
+                })
+                if len(cruces) >= 10:
+                    break
+        cursor -= timedelta(days=1)
+        pasos += 1
+
+    return cruces[-10:]
+
+
+def construir_proyecciones_jornada(partidos_estado, team_pts_hist, hoy_local):
+    proyecciones = []
+    liga_base = 113.5
+
+    for p in partidos_estado:
+        away = normalizar_equipo(p.get("away", ""))
+        home = normalizar_equipo(p.get("home", ""))
+        if not away or not home:
+            continue
+
+        j_away = (team_pts_hist.get(away) or {}).get("juegos") or []
+        j_home = (team_pts_hist.get(home) or {}).get("juegos") or []
+
+        st_away_for = serie_tiempo_ponderada([x.get("pts_for", liga_base) for x in j_away]) or liga_base
+        st_away_ag = serie_tiempo_ponderada([x.get("pts_against", liga_base) for x in j_away]) or liga_base
+        st_home_for = serie_tiempo_ponderada([x.get("pts_for", liga_base) for x in j_home]) or liga_base
+        st_home_ag = serie_tiempo_ponderada([x.get("pts_against", liga_base) for x in j_home]) or liga_base
+
+        vis_for = [x.get("pts_for", st_away_for) for x in j_away if x.get("es_local") is False]
+        loc_for = [x.get("pts_for", st_home_for) for x in j_home if x.get("es_local") is True]
+        factor_vis = ((sum(vis_for) / len(vis_for)) - st_away_for) if vis_for else -1.2
+        factor_loc = ((sum(loc_for) / len(loc_for)) - st_home_for) if loc_for else 1.8
+
+        rk_away = DIVISION_RANK.get(away, 3)
+        rk_home = DIVISION_RANK.get(home, 3)
+        ajuste_div_away = (3 - rk_away) * 0.75
+        ajuste_div_home = (3 - rk_home) * 0.75
+
+        h2h = obtener_h2h_min_10(away, home, team_pts_hist, hoy_local)
+        if h2h:
+            h2h_away_avg = serie_tiempo_ponderada([c["pts_away"] for c in h2h], decay=0.92)
+            h2h_home_avg = serie_tiempo_ponderada([c["pts_home"] for c in h2h], decay=0.92)
+        else:
+            h2h_away_avg = st_away_for
+            h2h_home_avg = st_home_for
+
+        base_away = (st_away_for + st_home_ag) / 2.0
+        base_home = (st_home_for + st_away_ag) / 2.0
+
+        proy_away = round(
+            0.55 * base_away + 0.25 * h2h_away_avg + 0.20 * (st_away_for + factor_vis) + ajuste_div_away,
+            1,
+        )
+        proy_home = round(
+            0.55 * base_home + 0.25 * h2h_home_avg + 0.20 * (st_home_for + factor_loc) + ajuste_div_home,
+            1,
+        )
+
+        proyecciones.append({
+            "game_id": p.get("game_id", ""),
+            "matchup": f"{away} @ {home}",
+            "away": away,
+            "home": home,
+            "pts_away": p.get("pts_away"),
+            "pts_home": p.get("pts_home"),
+            "division_away": DIVISION_MAP.get(away, ""),
+            "division_home": DIVISION_MAP.get(home, ""),
+            "rk_div_away": rk_away,
+            "rk_div_home": rk_home,
+            "h2h_muestra": len(h2h),
+            "h2h_pts_away": round(h2h_away_avg, 1),
+            "h2h_pts_home": round(h2h_home_avg, 1),
+            "pts_proy_away": proy_away,
+            "pts_proy_home": proy_home,
+            "total_proy": round(proy_away + proy_home, 1),
+            "status_text": p.get("status_text", ""),
+            "es_live": bool(p.get("es_live")),
+        })
+
+    return proyecciones
+
+
+def recalcular_jugadores_puntos(base, equipos_hoy, resumen_equipos):
     team_games = base.get("team_games", {})
     historial = base.get("historial_jugadores", {})
     elegibles = []
@@ -535,6 +780,7 @@ def recalcular_jugadores_puntos(base, equipos_hoy):
         c_alto = sum(1 for p in pts_list if p >= 25)
         cp, cs, en = TEAM_COLORS.get(eq, ("#38bdf8", "#94a3b8", eq))
         foto_url = info.get("foto") or f"https://cdn.nba.com/headshots/nba/latest/1040x760/{pid}.png"
+        eq_info = resumen_equipos.get(eq, {})
 
         elegibles.append({
             "player_id": pid,
@@ -551,6 +797,8 @@ def recalcular_jugadores_puntos(base, equipos_hoy):
             "pct_pj": pct_pj,
             "fg_pct": fg_pct,
             "ppg": ppg,
+            "pts_pg_equipo": eq_info.get("pts_pg_equipo", 0.0),
+            "pts_contra_pg": eq_info.get("pts_contra_pg", 0.0),
             "max_pts": max(pts_list),
             "ultimo_partido": ult_pj,
             "intervalos": {
@@ -564,7 +812,7 @@ def recalcular_jugadores_puntos(base, equipos_hoy):
     return elegibles
 
 
-def recalcular_jugadores_triples(triples_base, equipos_hoy):
+def recalcular_jugadores_triples(triples_base, equipos_hoy, resumen_equipos):
     team_games = triples_base.get("team_games", {})
     historial = triples_base.get("historial_triples", {})
     elegibles = []
@@ -607,6 +855,7 @@ def recalcular_jugadores_triples(triples_base, equipos_hoy):
         freq = {str(k): sum(1 for x in tpm_list if x == k) for k in range(max_t + 1)}
         cp, cs, en = TEAM_COLORS.get(eq, ("#38bdf8", "#94a3b8", eq))
         foto_url = info.get("foto") or f"https://cdn.nba.com/headshots/nba/latest/1040x760/{pid}.png"
+        eq_info = resumen_equipos.get(eq, {})
 
         elegibles.append({
             "foto": foto_url,
@@ -622,6 +871,7 @@ def recalcular_jugadores_triples(triples_base, equipos_hoy):
             "tpa_pj": tpa_pj,
             "tpm_pj": tpm_pj,
             "pct_3p": pct_3p,
+            "pts_pg_equipo": eq_info.get("pts_pg_equipo", 0.0),
             "prob_1": p1,
             "prob_2": p2,
             "prob_3": p3,
@@ -633,7 +883,7 @@ def recalcular_jugadores_triples(triples_base, equipos_hoy):
     return elegibles
 
 
-def recalcular_jugadores_asistencias(ast_base, equipos_hoy):
+def recalcular_jugadores_asistencias(ast_base, equipos_hoy, resumen_equipos):
     team_games = ast_base.get("team_games", {})
     historial = ast_base.get("historial_asistencias", {})
     elegibles = []
@@ -674,6 +924,7 @@ def recalcular_jugadores_asistencias(ast_base, equipos_hoy):
 
         cp, cs, en = TEAM_COLORS.get(eq, ("#38bdf8", "#94a3b8", eq))
         foto_url = info.get("foto") or f"https://cdn.nba.com/headshots/nba/latest/1040x760/{pid}.png"
+        eq_info = resumen_equipos.get(eq, {})
 
         elegibles.append({
             "player_id": pid,
@@ -690,6 +941,7 @@ def recalcular_jugadores_asistencias(ast_base, equipos_hoy):
             "pj_str": f"{pj}/{tpj}",
             "pct_pj": pct_pj,
             "apg": apg,
+            "pts_pg_equipo": eq_info.get("pts_pg_equipo", 0.0),
             "prob_5": p5,
             "prob_6": p6,
             "prob_7": p7,
@@ -701,7 +953,7 @@ def recalcular_jugadores_asistencias(ast_base, equipos_hoy):
     return elegibles
 
 
-def recalcular_jugadores_rebotes(reb_base, equipos_hoy):
+def recalcular_jugadores_rebotes(reb_base, equipos_hoy, resumen_equipos):
     team_games = reb_base.get("team_games", {})
     historial = reb_base.get("historial_rebotes", {})
     elegibles = []
@@ -742,6 +994,7 @@ def recalcular_jugadores_rebotes(reb_base, equipos_hoy):
 
         cp, cs, en = TEAM_COLORS.get(eq, ("#38bdf8", "#94a3b8", eq))
         foto_url = info.get("foto") or f"https://cdn.nba.com/headshots/nba/latest/1040x760/{pid}.png"
+        eq_info = resumen_equipos.get(eq, {})
 
         elegibles.append({
             "player_id": pid,
@@ -758,6 +1011,7 @@ def recalcular_jugadores_rebotes(reb_base, equipos_hoy):
             "pj_str": f"{pj}/{tpj}",
             "pct_pj": pct_pj,
             "rpg": rpg,
+            "pts_pg_equipo": eq_info.get("pts_pg_equipo", 0.0),
             "prob_7": p7,
             "prob_8": p8,
             "prob_9": p9,
@@ -785,6 +1039,9 @@ def sincronizar_todo():
         "partidos_hoy": [],
         "games_procesados": [],
         "team_games": {},
+        "team_pts_hist": {},
+        "equipos_puntos": {},
+        "proyecciones_jornada": [],
         "historial_jugadores": {},
         "jugadores": [],
     })
@@ -839,6 +1096,7 @@ def sincronizar_todo():
     tg_3p = base_3p.get("team_games", {})
     tg_ast = base_ast.get("team_games", {})
     tg_reb = base_reb.get("team_games", {})
+    team_pts_hist = base_pts.get("team_pts_hist", {})
 
     ahora = datetime.now(TZ_LOCAL)
 
@@ -856,6 +1114,7 @@ def sincronizar_todo():
         tg_3p=tg_3p,
         tg_ast=tg_ast,
         tg_reb=tg_reb,
+        team_pts_hist=team_pts_hist,
     )
 
     try:
@@ -869,8 +1128,23 @@ def sincronizar_todo():
                 "LIVE" in status_text.upper()
                 or ("Q" in status_text.upper() and "FINAL" not in status_text.upper())
             )
-            away = normalizar_equipo(g.get("awayTeam", {}).get("teamTricode", ""))
-            home = normalizar_equipo(g.get("homeTeam", {}).get("teamTricode", ""))
+            away_obj = g.get("awayTeam", {})
+            home_obj = g.get("homeTeam", {})
+            away = normalizar_equipo(away_obj.get("teamTricode", ""))
+            home = normalizar_equipo(home_obj.get("teamTricode", ""))
+            pts_away = away_obj.get("score")
+            pts_home = home_obj.get("score")
+            if pts_away is not None:
+                try:
+                    pts_away = int(pts_away)
+                except Exception:
+                    pts_away = None
+            if pts_home is not None:
+                try:
+                    pts_home = int(pts_home)
+                except Exception:
+                    pts_home = None
+
             if away:
                 equipos_hoy.add(away)
             if home:
@@ -881,6 +1155,10 @@ def sincronizar_todo():
             partidos_estado.append({
                 "game_id": gid,
                 "matchup": f"{away} @ {home}",
+                "away": away,
+                "home": home,
+                "pts_away": pts_away,
+                "pts_home": pts_home,
                 "status_text": status_text,
                 "es_live": es_live,
             })
@@ -902,6 +1180,8 @@ def sincronizar_todo():
                             if nombre:
                                 vivo_jugadores[nombre.lower()] = {
                                     "es_live": es_live,
+                                    "equipo": tri,
+                                    "rival": home if tri == away else away,
                                     "estado_juego": status_text,
                                     "3pm_live": tpm,
                                     "3pa_live": tpa,
@@ -928,12 +1208,17 @@ def sincronizar_todo():
             partidos_estado = estado_espn
 
     eq_sorted = sorted(equipos_hoy)
+    resumen_equipos = calcular_resumen_puntos_equipos(team_pts_hist, tg_pts)
+    proyecciones_jornada = construir_proyecciones_jornada(partidos_estado, team_pts_hist, ahora.date())
+
     live_payload = {
         "actualizado_en": ahora.strftime("%d/%m/%Y %I:%M:%S %p"),
         "equipos_hoy": eq_sorted,
         "partidos_hoy": partidos_hoy,
         "partidos": partidos_estado,
         "jugadores_live": vivo_jugadores,
+        "equipos_puntos": resumen_equipos,
+        "proyecciones_jornada": proyecciones_jornada,
     }
     with open(LIVE_FILE, "w", encoding="utf-8") as f:
         json.dump(live_payload, f, ensure_ascii=False)
@@ -949,6 +1234,9 @@ def sincronizar_todo():
 
     base_pts["games_procesados"] = sorted(games_pts)
     base_pts["team_games"] = tg_pts
+    base_pts["team_pts_hist"] = team_pts_hist
+    base_pts["equipos_puntos"] = resumen_equipos
+    base_pts["proyecciones_jornada"] = proyecciones_jornada
     base_pts["historial_jugadores"] = hist_pts
     base_pts["equipos_hoy"] = eq_sorted
     base_pts["partidos_hoy"] = partidos_hoy
@@ -957,7 +1245,7 @@ def sincronizar_todo():
     base_pts["generado"] = ahora.strftime("%d/%m/%Y %I:%M %p")
     if corte_real:
         base_pts["corte"] = corte_real
-    base_pts["jugadores"] = recalcular_jugadores_puntos(base_pts, eq_sorted)
+    base_pts["jugadores"] = recalcular_jugadores_puntos(base_pts, eq_sorted, resumen_equipos)
     with open(PUNTOS_FILE, "w", encoding="utf-8") as f:
         json.dump(base_pts, f, ensure_ascii=False)
 
@@ -970,7 +1258,7 @@ def sincronizar_todo():
     base_3p["generado"] = ahora.strftime("%d/%m/%Y %I:%M %p")
     if corte_real:
         base_3p["corte"] = corte_real
-    base_3p["jugadores"] = recalcular_jugadores_triples(base_3p, eq_sorted)
+    base_3p["jugadores"] = recalcular_jugadores_triples(base_3p, eq_sorted, resumen_equipos)
     with open(TRIPLES_FILE, "w", encoding="utf-8") as f:
         json.dump(base_3p, f, ensure_ascii=False)
 
@@ -983,7 +1271,7 @@ def sincronizar_todo():
     base_ast["generado"] = ahora.strftime("%d/%m/%Y %I:%M %p")
     if corte_real:
         base_ast["corte"] = corte_real
-    base_ast["jugadores"] = recalcular_jugadores_asistencias(base_ast, eq_sorted)
+    base_ast["jugadores"] = recalcular_jugadores_asistencias(base_ast, eq_sorted, resumen_equipos)
     with open(ASISTENCIAS_FILE, "w", encoding="utf-8") as f:
         json.dump(base_ast, f, ensure_ascii=False)
 
@@ -996,7 +1284,7 @@ def sincronizar_todo():
     base_reb["generado"] = ahora.strftime("%d/%m/%Y %I:%M %p")
     if corte_real:
         base_reb["corte"] = corte_real
-    base_reb["jugadores"] = recalcular_jugadores_rebotes(base_reb, eq_sorted)
+    base_reb["jugadores"] = recalcular_jugadores_rebotes(base_reb, eq_sorted, resumen_equipos)
     with open(REBOTES_FILE, "w", encoding="utf-8") as f:
         json.dump(base_reb, f, ensure_ascii=False)
 
@@ -1005,7 +1293,7 @@ def sincronizar_todo():
         f"Live actualizado ({live_payload['actualizado_en']}) | Juegos en vivo: {n_live} | "
         f"Partidos hoy: {len(partidos_hoy)} | Puntos: {len(base_pts.get('jugadores', []))} | "
         f"Triples: {len(base_3p.get('jugadores', []))} | Asistencias: {len(base_ast.get('jugadores', []))} | "
-        f"Rebotes: {len(base_reb.get('jugadores', []))}"
+        f"Rebotes: {len(base_reb.get('jugadores', []))} | Proyecciones: {len(proyecciones_jornada)}"
     )
 
 
