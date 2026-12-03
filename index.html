@@ -16,8 +16,12 @@ button.sec{background:#1e293b;color:#f8fafc;border:1px solid #334155}
 .slate-box{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:12px 14px;margin-bottom:16px}
 .slate-title{font-size:12px;font-weight:700;color:#fde047;text-transform:uppercase;margin-bottom:8px}
 .match-list{display:flex;flex-wrap:wrap;gap:7px}
-.match-pill{background:#0b1120;border:1px solid #334155;padding:4px 9px;border-radius:7px;font-size:12px;color:#e2e8f0}
-.match-live{border-color:#ef4444;background:rgba(220,38,38,.12);color:#fecaca;font-weight:700}
+.match-pill{background:#0b1120;border:1px solid #334155;padding:5px 10px;border-radius:7px;font-size:12px;color:#e2e8f0}
+.match-live{border-color:#ef4444;background:rgba(220,38,38,.14);color:#fecaca;font-weight:700}
+.score-live{color:#ffffff;background:#991b1b;padding:1px 6px;border-radius:5px;margin:0 4px}
+.team-ppg-box{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:12px 14px;margin-bottom:16px}
+.team-ppg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:8px;margin-top:8px}
+.team-ppg-card{background:#0b1120;border:1px solid #334155;border-radius:8px;padding:8px 10px;font-size:12px;display:flex;justify-content:space-between;align-items:center}
 .recs{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;margin-bottom:16px}
 .rec-card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:14px}
 .rec-head{font-size:13px;font-weight:700;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
@@ -52,7 +56,7 @@ tr:hover td{background:rgba(56,189,248,.07);cursor:pointer}
 .btrk{height:14px;background:#0b1120;border-radius:6px;overflow:hidden}
 .bfil{height:100%;border-radius:6px}
 @media (max-width:900px){.ctrl{grid-template-columns:1fr}}
-@media print{body{background:#fff;color:#000;padding:0}.ctrl,.np,.tabs-bar,.slate-box,.recs{display:none}.kpi,.tbl{background:#fff;border:1px solid #ccc}td,th,.chip,.kv,.bc,.bg,.bh,.blive-info{color:#000;background:#f8fafc}}
+@media print{body{background:#fff;color:#000;padding:0}.ctrl,.np,.tabs-bar,.slate-box,.recs,.team-ppg-box{display:none}.kpi,.tbl{background:#fff;border:1px solid #ccc}td,th,.chip,.kv,.bc,.bg,.bh,.blive-info{color:#000;background:#f8fafc}}
 </style></head><body><div class="wrap">
 <header><div>
   <h1 id="mainTitle" style="margin:0;font-size:21px">NBA 2026-27 - Jornada del Dia y Probabilidades</h1>
@@ -71,9 +75,12 @@ tr:hover td{background:rgba(56,189,248,.07);cursor:pointer}
   <button id="tabPTS" class="sec" onclick="cambiarTab('puntos')">Puntos (Top 15 · Intervalos)</button>
   <button id="tabAST" class="sec" onclick="cambiarTab('asistencias')">Asistencias (Top 10 · 5A / 6A / 7A)</button>
   <button id="tabREB" class="sec" onclick="cambiarTab('rebotes')">Rebotes (Top 10 · 7R / 8R / 9R)</button>
+  <button id="tabEQ" class="sec" onclick="cambiarTab('equipos')">Equipos (PPG anotados y recibidos)</button>
+  <button id="tabPROY" class="sec" onclick="cambiarTab('proyecciones')">Proyecciones (PPG · H2H · Local/Visita)</button>
 </div>
 
 <section class="slate-box" id="slateBox"></section>
+<section class="team-ppg-box" id="teamPpgBox"></section>
 <section class="recs" id="recsBox"></section>
 <section class="kpis" id="kpis"></section>
 
@@ -81,11 +88,11 @@ tr:hover td{background:rgba(56,189,248,.07);cursor:pointer}
   <input id="q" placeholder="Buscar jugador o equipo..." oninput="renderActual()">
   <select id="soloHoy" onchange="renderActual()">
     <option value="hoy">Jornada de hoy (recomendado)</option>
-    <option value="todos">Todos los jugadores elegibles</option>
+    <option value="todos">Todos los equipos / jugadores</option>
   </select>
   <select id="eq" onchange="renderActual()"><option value="">Todos los equipos</option></select>
   <select id="ord" onchange="renderActual()">
-    <option value="p2">Mayor probabilidad principal</option>
+    <option value="p2">Mayor probabilidad principal / PPG</option>
     <option value="p1">Mayor probabilidad base</option>
     <option value="p3">Mayor probabilidad alta</option>
     <option value="vol">Mayor promedio / volumen</option>
@@ -100,24 +107,48 @@ tr:hover td{background:rgba(56,189,248,.07);cursor:pointer}
 <script>
 let TAB_ACTUAL = 'triples';
 let TRIPLES_META = { corte: '', fecha_hoy: '', generado: '', partidos_hoy: [], jugadores: [] };
-let PUNTOS_META = { corte: '', fecha_hoy: '', generado: '', partidos_hoy: [], jugadores: [] };
+let PUNTOS_META = { corte: '', fecha_hoy: '', generado: '', partidos_hoy: [], jugadores: [], equipos_puntos: {}, proyecciones_jornada: [] };
 let AST_META = { corte: '', fecha_hoy: '', generado: '', partidos_hoy: [], jugadores: [] };
 let REB_META = { corte: '', fecha_hoy: '', generado: '', partidos_hoy: [], jugadores: [] };
 
 let LIVE_MAP = {};
 let LIVE_PARTIDOS = [];
 let LIVE_ACTUALIZADO = '';
+let EQUIPOS_PPG = {};
+let PROYECCIONES_JORNADA = [];
 let HAY_HOY = false;
 
 function getLiveJugador(nombre) {
   return LIVE_MAP[(nombre || '').toLowerCase()] || null;
 }
 
-function badgeLiveHtml(info) {
+function getPartidoDeJugador(d) {
+  const lv = getLiveJugador(d.jugador);
+  if (lv && lv.equipo && lv.rival) {
+    return LIVE_PARTIDOS.find(p =>
+      (p.away === lv.equipo && p.home === lv.rival) ||
+      (p.home === lv.equipo && p.away === lv.rival)
+    ) || null;
+  }
+  if (d.equipo) {
+    return LIVE_PARTIDOS.find(p => p.away === d.equipo || p.home === d.equipo) || null;
+  }
+  return null;
+}
+
+function textoRubroEnVivo(lv, modo) {
+  if (!lv) return '';
+  if (modo === 'puntos') return `${lv.pts_live ?? 0} PTS`;
+  if (modo === 'asistencias') return `${lv.ast_live ?? 0} AST`;
+  if (modo === 'rebotes') return `${lv.reb_live ?? 0} REB`;
+  return `${lv['3pm_live'] ?? 0}/${lv['3pa_live'] ?? 0} 3P`;
+}
+
+function badgeLiveHtml(info, modo = TAB_ACTUAL) {
   if (!info) return '';
   const tagLive = info.es_live ? '<span class="live-badge">LIVE</span>' : '';
-  const stat3p = `<span class="live-stat">${info['3pm_live'] ?? 0}/${info['3pa_live'] ?? 0} 3P · ${info['pts_live'] ?? 0} PTS</span>`;
-  return tagLive + stat3p;
+  const statRubro = `<span class="live-stat">${textoRubroEnVivo(info, modo)}</span>`;
+  return tagLive + statRubro;
 }
 
 function actualizarBadgesCabecera(metaActiva) {
@@ -129,22 +160,34 @@ function actualizarBadgesCabecera(metaActiva) {
 function poblarFiltroEquipos() {
   const sel = document.getElementById('eq');
   const prev = sel.value;
-  const todosJugadores = [
+  const setEq = new Set(Object.keys(EQUIPOS_PPG || {}));
+  [
     ...(TRIPLES_META.jugadores || []),
     ...(PUNTOS_META.jugadores || []),
     ...(AST_META.jugadores || []),
     ...(REB_META.jugadores || []),
-  ];
-  const equipos = [...new Set(todosJugadores.map(d => d.equipo).filter(Boolean))].sort();
+  ].forEach(d => { if (d.equipo) setEq.add(d.equipo); });
+
+  const equipos = [...setEq].sort();
   sel.innerHTML = '<option value="">Todos los equipos</option>';
   equipos.forEach(e => {
-    const info = todosJugadores.find(x => x.equipo === e);
+    const info = EQUIPOS_PPG[e];
     const o = document.createElement('option');
     o.value = e;
-    o.textContent = `${e} - ${info && info.equipo_nombre ? info.equipo_nombre : e}`;
+    o.textContent = info && info.equipo_nombre ? `${e} - ${info.equipo_nombre}` : e;
     sel.appendChild(o);
   });
   if (equipos.includes(prev)) sel.value = prev;
+}
+
+function formatearMarcadorPartido(p) {
+  const tieneScore = p.pts_away !== null && p.pts_away !== undefined && p.pts_home !== null && p.pts_home !== undefined;
+  const labelMatch = tieneScore
+    ? `${p.away || ''} <span class="score-live">${p.pts_away} - ${p.pts_home}</span> ${p.home || ''}`
+    : p.matchup;
+  const liveTxt = p.es_live ? ' <span class="live-badge">LIVE</span>' : '';
+  const est = p.status_text ? ` · ${p.status_text}` : '';
+  return `${labelMatch}${est}${liveTxt}`;
 }
 
 function renderSlate(metaActiva) {
@@ -154,12 +197,10 @@ function renderSlate(metaActiva) {
     : (metaActiva.partidos_hoy || []).map(m => ({ matchup: m, status_text: '', es_live: false }));
   const fechaTxt = metaActiva.fecha_hoy || (LIVE_ACTUALIZADO ? LIVE_ACTUALIZADO.slice(0, 10) : 'Hoy');
   if (listaPartidos.length) {
-    box.innerHTML = `<div class="slate-title">Partidos del día (${fechaTxt}) — ${listaPartidos.length} encuentros</div>
+    box.innerHTML = `<div class="slate-title">Resultados y partidos de la jornada (${fechaTxt}) — ${listaPartidos.length} encuentros</div>
       <div class="match-list">${listaPartidos.map(m => {
         const cls = m.es_live ? 'match-pill match-live' : 'match-pill';
-        const liveTxt = m.es_live ? ' <span class="live-badge">LIVE</span>' : '';
-        const est = m.status_text ? ` · ${m.status_text}` : '';
-        return `<span class="${cls}">${m.matchup}${est}${liveTxt}</span>`;
+        return `<span class="${cls}">${formatearMarcadorPartido(m)}</span>`;
       }).join('')}</div>`;
   } else {
     box.innerHTML = `<div class="slate-title">Jornada (${fechaTxt})</div>
@@ -167,8 +208,35 @@ function renderSlate(metaActiva) {
   }
 }
 
+function renderTeamPpgStrip(soloHoy, eq) {
+  const box = document.getElementById('teamPpgBox');
+  const lista = Object.values(EQUIPOS_PPG || {}).filter(x => Number(x.pts_pg_equipo || 0) > 0);
+  if (!lista.length) {
+    box.style.display = 'none';
+    return;
+  }
+  box.style.display = '';
+  const hoySet = new Set((LIVE_PARTIDOS.flatMap(p => [p.away, p.home]).filter(Boolean)));
+  let filtrados = lista.filter(x =>
+    (!eq || x.equipo === eq) &&
+    (soloHoy !== 'hoy' || !hoySet.size || hoySet.has(x.equipo))
+  );
+  if (!filtrados.length) filtrados = lista;
+  filtrados.sort((a, b) => Number(b.pts_pg_equipo || 0) - Number(a.pts_pg_equipo || 0));
+
+  box.innerHTML = `<div class="slate-title">Puntos por partido de equipos (PPG anotados / recibidos)</div>
+    <div class="team-ppg-grid">${filtrados.slice(0, 12).map(x => {
+      const liveMark = hoySet.has(x.equipo) ? ' <span style="color:#fde047;font-weight:700">· HOY</span>' : '';
+      return `<div class="team-ppg-card">
+        <div><strong>${x.equipo}</strong>${liveMark}<div style="font-size:11px;color:#94a3b8">Rec: ${Number(x.pts_contra_pg || 0).toFixed(1)} PPG (${x.pj_equipo} PJ)</div></div>
+        <div style="text-align:right"><strong style="color:#38bdf8;font-size:14px">${Number(x.pts_pg_equipo || 0).toFixed(1)}</strong><div style="font-size:10px;color:#94a3b8">PPG</div></div>
+      </div>`;
+    }).join('')}</div>`;
+}
+
 function abrirModalJugador(d, modo) {
   const lv = getLiveJugador(d.jugador);
+  const part = getPartidoDeJugador(d);
   document.getElementById('mBan').style.background = `linear-gradient(135deg,${d.color_prim || '#38bdf8'},#0f172a 125%)`;
   document.getElementById('modBox').style.borderColor = d.color_prim || '#38bdf8';
   const f = document.getElementById('mFoto');
@@ -176,12 +244,29 @@ function abrirModalJugador(d, modo) {
   f.src = d.foto || '';
   document.getElementById('mTit').innerHTML = `${d.jugador}${lv && lv.es_live ? '<span class="live-badge">LIVE</span>' : ''}`;
 
-  const liveBox = lv
-    ? `<div class="live-box-modal"><strong>${lv.es_live ? 'EN VIVO' : 'JUEGO DE HOY'} (${lv.estado_juego || 'Activo'}):</strong> Triples: <strong>${lv['3pm_live'] ?? 0}/${lv['3pa_live'] ?? 0}</strong> · Puntos: <strong>${lv.pts_live ?? 0}</strong> · Asist.: <strong>${lv.ast_live ?? 0}</strong> · Reb.: <strong>${lv.reb_live ?? 0}</strong></div>`
+  const marcadorTxt = part && part.pts_away !== null && part.pts_home !== null
+    ? ` · Marcador: <strong>${part.away} ${part.pts_away} - ${part.home} ${part.pts_home}</strong>`
     : '';
 
+  let focoRubroLive = '';
+  if (lv) {
+    if (modo === 'puntos') focoRubroLive = `Puntos en vivo: <strong>${lv.pts_live ?? 0} PTS</strong>`;
+    else if (modo === 'asistencias') focoRubroLive = `Asistencias en vivo: <strong>${lv.ast_live ?? 0} AST</strong>`;
+    else if (modo === 'rebotes') focoRubroLive = `Rebotes en vivo: <strong>${lv.reb_live ?? 0} REB</strong>`;
+    else focoRubroLive = `Triples en vivo: <strong>${lv['3pm_live'] ?? 0}/${lv['3pa_live'] ?? 0} 3P</strong>`;
+  }
+
+  const liveBox = lv
+    ? `<div class="live-box-modal">
+        <div><strong>${lv.es_live ? 'EN VIVO' : 'JUEGO DE HOY'} (${lv.estado_juego || 'Activo'})${marcadorTxt}:</strong></div>
+        <div style="margin-top:4px">${focoRubroLive} · Linea completa hoy: <strong>${lv.pts_live ?? 0} PTS</strong> · <strong>${lv['3pm_live'] ?? 0}/${lv['3pa_live'] ?? 0} 3P</strong> · <strong>${lv.ast_live ?? 0} AST</strong> · <strong>${lv.reb_live ?? 0} REB</strong></div>
+      </div>`
+    : '';
+
+  const ppgEqTxt = Number(d.pts_pg_equipo || 0) > 0 ? ` · PPG Equipo: ${Number(d.pts_pg_equipo).toFixed(1)}` : '';
+
   if (modo === 'puntos') {
-    document.getElementById('mSub').textContent = `${d.equipo_nombre} (${d.equipo}) · PPG: ${d.ppg} · FG%: ${d.fg_pct}% · Max: ${d.max_pts} pts · Ult. PJ: ${d.ultimo_partido}`;
+    document.getElementById('mSub').textContent = `${d.equipo_nombre} (${d.equipo})${ppgEqTxt} · PPG: ${d.ppg} · FG%: ${d.fg_pct}% · Max: ${d.max_pts} pts · Ult. PJ: ${d.ultimo_partido}`;
     const iv = d.intervalos || {};
     const filas = [
       ['0-14 pts', iv['0-14'] || { juegos: 0, pct: 0 }],
@@ -192,21 +277,21 @@ function abrirModalJugador(d, modo) {
       `<div class="brow"><div><strong>${etq}</strong></div><div class="btrk"><div class="bfil" style="width:${Math.min(100, Math.round(obj.pct || 0))}%;background:linear-gradient(90deg,${d.color_prim || '#38bdf8'},${d.color_sec || '#22c55e'})"></div></div><div style="text-align:right"><strong>${obj.pct || 0}%</strong> (${obj.juegos || 0})</div></div>`
     ).join('');
   } else if (modo === 'asistencias') {
-    document.getElementById('mSub').textContent = `${d.equipo_nombre} (${d.equipo}) · APG: ${d.apg} · Prob 5+: ${d.prob_5}% · 6+: ${d.prob_6}% · 7+: ${d.prob_7}% · Ult. PJ: ${d.ultimo_partido}`;
+    document.getElementById('mSub').textContent = `${d.equipo_nombre} (${d.equipo})${ppgEqTxt} · APG: ${d.apg} · Prob 5+: ${d.prob_5}% · 6+: ${d.prob_6}% · 7+: ${d.prob_7}% · Ult. PJ: ${d.ultimo_partido}`;
     const ent = Object.entries(d.freq || {});
     const mx = Math.max(1, ...ent.map(([, v]) => v));
     document.getElementById('mBar').innerHTML = liveBox + (ent.length ? ent.map(([k, v]) =>
       `<div class="brow"><div><strong>${k}</strong> asist.</div><div class="btrk"><div class="bfil" style="width:${Math.round(v/mx*100)}%;background:linear-gradient(90deg,${d.color_prim || '#38bdf8'},${d.color_sec || '#22c55e'})"></div></div><div style="text-align:right"><strong>${v}</strong> PJ</div></div>`
     ).join('') : '<div style="color:#94a3b8">Sin frecuencias registradas desde 5 asistencias.</div>');
   } else if (modo === 'rebotes') {
-    document.getElementById('mSub').textContent = `${d.equipo_nombre} (${d.equipo}) · RPG: ${d.rpg} · Prob 7+: ${d.prob_7}% · 8+: ${d.prob_8}% · 9+: ${d.prob_9}% · Ult. PJ: ${d.ultimo_partido}`;
+    document.getElementById('mSub').textContent = `${d.equipo_nombre} (${d.equipo})${ppgEqTxt} · RPG: ${d.rpg} · Prob 7+: ${d.prob_7}% · 8+: ${d.prob_8}% · 9+: ${d.prob_9}% · Ult. PJ: ${d.ultimo_partido}`;
     const ent = Object.entries(d.freq || {});
     const mx = Math.max(1, ...ent.map(([, v]) => v));
     document.getElementById('mBar').innerHTML = liveBox + (ent.length ? ent.map(([k, v]) =>
       `<div class="brow"><div><strong>${k}</strong> reb.</div><div class="btrk"><div class="bfil" style="width:${Math.round(v/mx*100)}%;background:linear-gradient(90deg,${d.color_prim || '#38bdf8'},${d.color_sec || '#22c55e'})"></div></div><div style="text-align:right"><strong>${v}</strong> PJ</div></div>`
     ).join('') : '<div style="color:#94a3b8">Sin frecuencias registradas desde 7 rebotes.</div>');
   } else {
-    document.getElementById('mSub').textContent = `${d.equipo_nombre} (${d.equipo}) · Prob 1T+: ${d.prob_1}% · 2T+: ${d.prob_2}% · 3T+: ${d.prob_3}% · Ult. PJ: ${d.ultimo_partido}`;
+    document.getElementById('mSub').textContent = `${d.equipo_nombre} (${d.equipo})${ppgEqTxt} · Prob 1T+: ${d.prob_1}% · 2T+: ${d.prob_2}% · 3T+: ${d.prob_3}% · Ult. PJ: ${d.ultimo_partido}`;
     const ent = Object.entries(d.freq || {});
     const mx = Math.max(1, ...ent.map(([, v]) => v));
     document.getElementById('mBar').innerHTML = liveBox + ent.map(([k, v]) =>
@@ -243,7 +328,7 @@ function renderTriples(q, soloHoy, eq, ord) {
         <div>
           <strong>#${i+1} ${d.jugador}</strong>
           <span style="color:#94a3b8">(${d.equipo} · ${d.tpa_pj} 3PA/J)</span>
-          ${badgeLiveHtml(lv)}
+          ${badgeLiveHtml(lv, 'triples')}
         </div>
         <span class="prob-tag">${d[c.campo]}%</span>
       </div>`;
@@ -295,7 +380,7 @@ function renderTriples(q, soloHoy, eq, ord) {
       <td><div class="pcell"><img class="ava" src="${d.foto}" style="border:2px solid ${d.color_prim}" onerror="this.style.visibility='hidden'"><div>
         <strong>${d.jugador}</strong>
         ${d.juega_hoy ? '<span class="today-dot">HOY</span>' : ''}
-        ${badgeLiveHtml(lv)}
+        ${badgeLiveHtml(lv, 'triples')}
         <div style="font-size:11px;color:#94a3b8">${d.equipo_nombre} · Ult. PJ: ${d.ultimo_partido}</div>
       </div></div></td>
       <td>${d.pj_str} <span style="color:#94a3b8">(${d.pct_pj}%)</span></td>
@@ -375,7 +460,7 @@ function renderPuntos(q, soloHoy, eq, ord) {
       <td><div class="pcell"><img class="ava" src="${d.foto}" style="border:2px solid ${d.color_prim}" onerror="this.style.visibility='hidden'"><div>
         <strong>${d.jugador}</strong>
         ${d.juega_hoy ? '<span class="today-dot">HOY</span>' : ''}
-        ${badgeLiveHtml(lv)}
+        ${badgeLiveHtml(lv, 'puntos')}
         <div style="font-size:11px;color:#94a3b8">${d.equipo_nombre} · Ult. PJ: ${d.ultimo_partido}</div>
       </div></div></td>
       <td>${d.pj_str} <span style="color:#94a3b8">(${d.pct_pj}%)</span></td>
@@ -454,7 +539,7 @@ function renderAstReb(modo, q, soloHoy, eq, ord) {
       <td><div class="pcell"><img class="ava" src="${d.foto}" style="border:2px solid ${d.color_prim}" onerror="this.style.visibility='hidden'"><div>
         <strong>${d.jugador}</strong>
         ${d.juega_hoy ? '<span class="today-dot">HOY</span>' : ''}
-        ${badgeLiveHtml(lv)}
+        ${badgeLiveHtml(lv, modo)}
         <div style="font-size:11px;color:#94a3b8">${d.equipo_nombre} · Ult. PJ: ${d.ultimo_partido}</div>
       </div></div></td>
       <td>${d.pj_str} <span style="color:#94a3b8">(${d.pct_pj}%)</span></td>
@@ -468,12 +553,105 @@ function renderAstReb(modo, q, soloHoy, eq, ord) {
   });
 }
 
+function renderEquipos(q, soloHoy, eq, ord) {
+  document.getElementById('recsBox').style.display = 'none';
+  const hoySet = new Set((LIVE_PARTIDOS.flatMap(p => [p.away, p.home]).filter(Boolean)));
+  let L = Object.values(EQUIPOS_PPG || {}).filter(d =>
+    Number(d.pj_equipo || 0) > 0 &&
+    (!eq || d.equipo === eq) &&
+    (soloHoy !== 'hoy' || !hoySet.size || hoySet.has(d.equipo)) &&
+    (!q || d.equipo.toLowerCase().includes(q) || (d.equipo_nombre || '').toLowerCase().includes(q))
+  );
+
+  const cmp = {
+    p2: (a, b) => Number(b.pts_pg_equipo || 0) - Number(a.pts_pg_equipo || 0),
+    p1: (a, b) => Number(b.pts_pg_equipo || 0) - Number(a.pts_pg_equipo || 0),
+    p3: (a, b) => Number(b.diff_pg || 0) - Number(a.diff_pg || 0),
+    vol: (a, b) => Number(b.pts_pg_equipo || 0) - Number(a.pts_pg_equipo || 0),
+    abc: (a, b) => a.equipo.localeCompare(b.equipo)
+  };
+  L.sort(cmp[ord] || cmp.p2);
+
+  const n = L.length;
+  const avgPpg = n ? (L.reduce((s, d) => s + Number(d.pts_pg_equipo || 0), 0) / n).toFixed(1) : '0.0';
+  const avgRec = n ? (L.reduce((s, d) => s + Number(d.pts_contra_pg || 0), 0) / n).toFixed(1) : '0.0';
+  const maxEq = n ? Math.max(...L.map(d => Number(d.pts_pg_equipo || 0))).toFixed(1) : '0.0';
+
+  document.getElementById('kpis').innerHTML = `
+    <div class="kpi"><div style="font-size:11px;color:#94a3b8">EQUIPOS EN VISTA</div><div class="kv">${n}</div></div>
+    <div class="kpi"><div style="font-size:11px;color:#94a3b8">PROMEDIO PPG ANOTADOS</div><div class="kv">${avgPpg}</div></div>
+    <div class="kpi"><div style="font-size:11px;color:#94a3b8">PROMEDIO PPG RECIBIDOS</div><div class="kv">${avgRec}</div></div>
+    <div class="kpi"><div style="font-size:11px;color:#94a3b8">MÁXIMO PPG EQUIPO</div><div class="kv">${maxEq}</div></div>`;
+
+  const tblBox = document.getElementById('tblBox');
+  tblBox.innerHTML = `<table><thead><tr>
+    <th>Equipo</th><th>Franquicia</th><th>PJ</th><th>PPG Anotados</th><th>PPG Recibidos</th><th>Dif. PPG</th>
+  </tr></thead><tbody id="tb"></tbody></table>`;
+  const tb = document.getElementById('tb');
+
+  L.forEach(d => {
+    const part = LIVE_PARTIDOS.find(p => p.away === d.equipo || p.home === d.equipo);
+    const liveBadge = part && part.es_live ? '<span class="live-badge">LIVE</span>' : (hoySet.has(d.equipo) ? '<span class="today-dot">HOY</span>' : '');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="tpill" style="background:linear-gradient(135deg,${d.color_prim},#0f172a 140%)"><span class="dot" style="background:${d.color_sec}"></span>${d.equipo}</span></td>
+      <td><strong>${d.equipo_nombre}</strong>${liveBadge}</td>
+      <td>${d.pj_equipo}</td>
+      <td><strong>${Number(d.pts_pg_equipo || 0).toFixed(1)}</strong></td>
+      <td>${Number(d.pts_contra_pg || 0).toFixed(1)}</td>
+      <td><strong>${Number(d.diff_pg || 0) > 0 ? '+' : ''}${Number(d.diff_pg || 0).toFixed(1)}</strong></td>`;
+    tb.appendChild(tr);
+  });
+}
+
+function renderProyecciones(q, eq) {
+  document.getElementById('recsBox').style.display = 'none';
+  document.getElementById('teamPpgBox').style.display = 'none';
+
+  const lista = (PROYECCIONES_JORNADA || []).filter(p =>
+    (!eq || p.away === eq || p.home === eq) &&
+    (!q || p.matchup.toLowerCase().includes(q) || p.away.toLowerCase().includes(q) || p.home.toLowerCase().includes(q))
+  );
+
+  const n = lista.length;
+  const avgTotal = n ? (lista.reduce((s, x) => s + Number(x.total_proy || 0), 0) / n).toFixed(1) : '0.0';
+  const maxTotal = n ? Math.max(...lista.map(x => Number(x.total_proy || 0))).toFixed(1) : '0.0';
+  const minTotal = n ? Math.min(...lista.map(x => Number(x.total_proy || 0))).toFixed(1) : '0.0';
+
+  document.getElementById('kpis').innerHTML = `
+    <div class="kpi"><div style="font-size:11px;color:#94a3b8">CRUCES PROYECTADOS</div><div class="kv">${n}</div></div>
+    <div class="kpi"><div style="font-size:11px;color:#94a3b8">TOTAL PROMEDIO ESPERADO</div><div class="kv">${avgTotal}</div></div>
+    <div class="kpi"><div style="font-size:11px;color:#94a3b8">TOTAL MÁS ALTO</div><div class="kv">${maxTotal}</div></div>
+    <div class="kpi"><div style="font-size:11px;color:#94a3b8">TOTAL MÁS BAJO</div><div class="kv">${minTotal}</div></div>`;
+
+  document.getElementById('tblBox').innerHTML = `<table><thead><tr>
+    <th>Enfrentamiento</th><th>Pos. División</th><th>H2H (Muestra)</th>
+    <th>Proy. Visitante</th><th>Proy. Local</th><th>Total Proyectado</th><th>Estado / Marcador</th>
+  </tr></thead><tbody>${
+    lista.map(x => {
+      const tieneScore = x.pts_away !== null && x.pts_away !== undefined && x.pts_home !== null && x.pts_home !== undefined;
+      const marcTxt = tieneScore ? ` · <strong>${x.pts_away} - ${x.pts_home}</strong>` : '';
+      return `<tr>
+        <td><strong>${x.matchup}</strong>${x.es_live ? '<span class="live-badge">LIVE</span>' : ''}</td>
+        <td>${x.away}: #${x.rk_div_away} (${x.division_away}) · ${x.home}: #${x.rk_div_home} (${x.division_home})</td>
+        <td>${Number(x.h2h_pts_away || 0).toFixed(1)} - ${Number(x.h2h_pts_home || 0).toFixed(1)} <span style="color:#94a3b8">(${x.h2h_muestra || 0} PJ)</span></td>
+        <td><strong>${Number(x.pts_proy_away || 0).toFixed(1)}</strong></td>
+        <td><strong>${Number(x.pts_proy_home || 0).toFixed(1)}</strong></td>
+        <td><span class="mpill" style="background:#0284c7">${Number(x.total_proy || 0).toFixed(1)}</span></td>
+        <td>${x.status_text || 'Programado'}${marcTxt}</td>
+      </tr>`;
+    }).join('')
+  }</tbody></table>`;
+}
+
 function cambiarTab(tab) {
   TAB_ACTUAL = tab;
   document.getElementById('tab3P').className = tab === 'triples' ? '' : 'sec';
   document.getElementById('tabPTS').className = tab === 'puntos' ? '' : 'sec';
   document.getElementById('tabAST').className = tab === 'asistencias' ? '' : 'sec';
   document.getElementById('tabREB').className = tab === 'rebotes' ? '' : 'sec';
+  document.getElementById('tabEQ').className = tab === 'equipos' ? '' : 'sec';
+  document.getElementById('tabPROY').className = tab === 'proyecciones' ? '' : 'sec';
   renderActual();
 }
 
@@ -498,11 +676,19 @@ function renderActual() {
 
   actualizarBadgesCabecera(metaActiva);
   renderSlate(metaActiva);
+  if (TAB_ACTUAL !== 'proyecciones') {
+    document.getElementById('teamPpgBox').style.display = '';
+    renderTeamPpgStrip(soloHoy, eq);
+  }
 
   if (TAB_ACTUAL === 'puntos') {
     renderPuntos(q, soloHoy, eq, ord);
   } else if (TAB_ACTUAL === 'asistencias' || TAB_ACTUAL === 'rebotes') {
     renderAstReb(TAB_ACTUAL, q, soloHoy, eq, ord);
+  } else if (TAB_ACTUAL === 'equipos') {
+    renderEquipos(q, soloHoy, eq, ord);
+  } else if (TAB_ACTUAL === 'proyecciones') {
+    renderProyecciones(q, eq);
   } else {
     renderTriples(q, soloHoy, eq, ord);
   }
@@ -529,6 +715,9 @@ async function cargarDatosYLive() {
     } catch (e) {}
   }
 
+  EQUIPOS_PPG = (PUNTOS_META && PUNTOS_META.equipos_puntos) ? PUNTOS_META.equipos_puntos : {};
+  PROYECCIONES_JORNADA = (PUNTOS_META && Array.isArray(PUNTOS_META.proyecciones_jornada)) ? PUNTOS_META.proyecciones_jornada : [];
+
   try {
     const resp = await fetch('nba_live.json?v=' + Date.now(), { cache: 'no-store' });
     if (resp.ok) {
@@ -536,6 +725,12 @@ async function cargarDatosYLive() {
       LIVE_MAP = j.jugadores_live || {};
       LIVE_PARTIDOS = j.partidos || [];
       LIVE_ACTUALIZADO = j.actualizado_en || '';
+      if (j.equipos_puntos && Object.keys(j.equipos_puntos).length) {
+        EQUIPOS_PPG = j.equipos_puntos;
+      }
+      if (Array.isArray(j.proyecciones_jornada) && j.proyecciones_jornada.length) {
+        PROYECCIONES_JORNADA = j.proyecciones_jornada;
+      }
       const activos = LIVE_PARTIDOS.filter(p => p.es_live).length;
       const hdr = document.getElementById('liveBadgeHeader');
       if (hdr) {
