@@ -207,13 +207,12 @@ def procesar_evento_espn(
     solo_fotos=False,
 ):
     gid = f"ESPN_{ev_id}"
-    todos_listos = (
-        gid in games_pts
-        and gid in games_3p
-        and gid in games_ast
-        and gid in games_reb
-    )
-    if not solo_fotos and todos_listos:
+    falta_pts = gid not in games_pts
+    falta_3p = gid not in games_3p
+    falta_ast = gid not in games_ast
+    falta_reb = gid not in games_reb
+
+    if not solo_fotos and not (falta_pts or falta_3p or falta_ast or falta_reb):
         return False, False, False, False
 
     url = f"https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event={ev_id}"
@@ -312,7 +311,7 @@ def procesar_evento_espn(
             ast, _ = parsear_hecho_o_intentado(ast_str)
             pts, _ = parsear_hecho_o_intentado(pts_str)
 
-            if gid not in games_pts:
+            if falta_pts:
                 e_pts = hist_pts.setdefault(
                     p_key,
                     {"jugador": nombre, "equipo": tri, "foto": headshot_url, "ultimo_partido": fecha_txt, "juegos": []},
@@ -332,7 +331,7 @@ def procesar_evento_espn(
                     })
                     cambio_pts = True
 
-            if gid not in games_3p:
+            if falta_3p:
                 e_3p = hist_3p.setdefault(
                     p_key,
                     {"jugador": nombre, "equipo": tri, "foto": headshot_url, "ultimo_partido": fecha_txt, "juegos": []},
@@ -351,7 +350,7 @@ def procesar_evento_espn(
                     })
                     cambio_3p = True
 
-            if gid not in games_ast:
+            if falta_ast:
                 e_ast = hist_ast.setdefault(
                     p_key,
                     {"jugador": nombre, "equipo": tri, "foto": headshot_url, "ultimo_partido": fecha_txt, "juegos": []},
@@ -369,7 +368,7 @@ def procesar_evento_espn(
                     })
                     cambio_ast = True
 
-            if gid not in games_reb:
+            if falta_reb:
                 e_reb = hist_reb.setdefault(
                     p_key,
                     {"jugador": nombre, "equipo": tri, "foto": headshot_url, "ultimo_partido": fecha_txt, "juegos": []},
@@ -388,28 +387,28 @@ def procesar_evento_espn(
                     cambio_reb = True
 
     if not solo_fotos:
-        if gid not in games_pts:
+        if falta_pts:
             for t in (away, home):
                 if t:
                     tg_pts[t] = int(tg_pts.get(t, 0) or 0) + 1
             games_pts.add(gid)
             cambio_pts = True
 
-        if gid not in games_3p:
+        if falta_3p:
             for t in (away, home):
                 if t:
                     tg_3p[t] = int(tg_3p.get(t, 0) or 0) + 1
             games_3p.add(gid)
             cambio_3p = True
 
-        if gid not in games_ast:
+        if falta_ast:
             for t in (away, home):
                 if t:
                     tg_ast[t] = int(tg_ast.get(t, 0) or 0) + 1
             games_ast.add(gid)
             cambio_ast = True
 
-        if gid not in games_reb:
+        if falta_reb:
             for t in (away, home):
                 if t:
                     tg_reb[t] = int(tg_reb.get(t, 0) or 0) + 1
