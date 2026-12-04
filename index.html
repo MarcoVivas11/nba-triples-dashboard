@@ -46,6 +46,24 @@ tr:hover td{background:rgba(56,189,248,.07);cursor:pointer}
 .today-dot{display:inline-block;padding:2px 6px;border-radius:6px;font-size:10px;font-weight:700;background:rgba(250,204,21,.2);color:#fde047;margin-left:6px}
 .chips{display:flex;flex-wrap:wrap;gap:4px}
 .chip{font-size:11px;padding:2px 6px;border-radius:5px;background:#0b1120;border:1px solid #334155}
+.proj-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;padding:14px}
+.proj-card{background:#0b1120;border:1px solid #334155;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.proj-card.is-live{border-color:#ef4444;box-shadow:0 0 0 1px rgba(239,68,68,.25)}
+.proj-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#94a3b8}
+.proj-sides{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px}
+.proj-side{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:12px}
+.proj-side.left{text-align:left}
+.proj-side.right{text-align:right}
+.proj-team-code{font-size:18px;font-weight:800;color:#f8fafc}
+.proj-role{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#38bdf8}
+.proj-pts-big{font-size:24px;font-weight:800;color:#fde047;margin-top:4px}
+.proj-pts-real{font-size:13px;color:#e2e8f0;margin-top:4px}
+.proj-center{text-align:center;min-width:105px}
+.proj-total-box{background:rgba(2,132,199,.18);border:1px solid #38bdf8;border-radius:10px;padding:8px 10px}
+.proj-tracker{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:10px 12px}
+.proj-tracker-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px}
+.proj-bar-bg{height:10px;background:#0b1120;border-radius:999px;overflow:hidden;border:1px solid #334155}
+.proj-bar-fill{height:100%;border-radius:999px;transition:width .25s ease}
 .bgm{display:none;position:fixed;inset:0;background:rgba(2,6,23,.8);align-items:center;justify-content:center;padding:20px;z-index:50}
 .mod{background:#1e293b;border:1px solid #334155;border-radius:14px;max-width:680px;width:100%;overflow:hidden}
 .mban{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;color:#fff}
@@ -55,7 +73,7 @@ tr:hover td{background:rgba(56,189,248,.07);cursor:pointer}
 .brow{display:grid;grid-template-columns:86px 1fr 56px;align-items:center;gap:10px;margin:7px 0;font-size:12px}
 .btrk{height:14px;background:#0b1120;border-radius:6px;overflow:hidden}
 .bfil{height:100%;border-radius:6px}
-@media (max-width:900px){.ctrl{grid-template-columns:1fr}}
+@media (max-width:900px){.ctrl{grid-template-columns:1fr}.proj-sides{grid-template-columns:1fr}}
 @media print{body{background:#fff;color:#000;padding:0}.ctrl,.np,.tabs-bar,.slate-box,.recs,.team-ppg-box{display:none}.kpi,.tbl{background:#fff;border:1px solid #ccc}td,th,.chip,.kv,.bc,.bg,.bh,.blive-info{color:#000;background:#f8fafc}}
 </style></head><body><div class="wrap">
 <header><div>
@@ -624,24 +642,86 @@ function renderProyecciones(q, eq) {
     <div class="kpi"><div style="font-size:11px;color:#94a3b8">TOTAL MÁS ALTO</div><div class="kv">${maxTotal}</div></div>
     <div class="kpi"><div style="font-size:11px;color:#94a3b8">TOTAL MÁS BAJO</div><div class="kv">${minTotal}</div></div>`;
 
-  document.getElementById('tblBox').innerHTML = `<table><thead><tr>
-    <th>Enfrentamiento</th><th>Pos. División</th><th>H2H (Muestra)</th>
-    <th>Proy. Visitante</th><th>Proy. Local</th><th>Total Proyectado</th><th>Estado / Marcador</th>
-  </tr></thead><tbody>${
+  const tblBox = document.getElementById('tblBox');
+  if (!lista.length) {
+    tblBox.innerHTML = `<div style="padding:18px;color:#94a3b8;font-size:13px">No hay proyecciones disponibles para el filtro seleccionado.</div>`;
+    return;
+  }
+
+  tblBox.innerHTML = `<div class="proj-grid">${
     lista.map(x => {
-      const tieneScore = x.pts_away !== null && x.pts_away !== undefined && x.pts_home !== null && x.pts_home !== undefined;
-      const marcTxt = tieneScore ? ` · <strong>${x.pts_away} - ${x.pts_home}</strong>` : '';
-      return `<tr>
-        <td><strong>${x.matchup}</strong>${x.es_live ? '<span class="live-badge">LIVE</span>' : ''}</td>
-        <td>${x.away}: #${x.rk_div_away} (${x.division_away}) · ${x.home}: #${x.rk_div_home} (${x.division_home})</td>
-        <td>${Number(x.h2h_pts_away || 0).toFixed(1)} - ${Number(x.h2h_pts_home || 0).toFixed(1)} <span style="color:#94a3b8">(${x.h2h_muestra || 0} PJ)</span></td>
-        <td><strong>${Number(x.pts_proy_away || 0).toFixed(1)}</strong></td>
-        <td><strong>${Number(x.pts_proy_home || 0).toFixed(1)}</strong></td>
-        <td><span class="mpill" style="background:#0284c7">${Number(x.total_proy || 0).toFixed(1)}</span></td>
-        <td>${x.status_text || 'Programado'}${marcTxt}</td>
-      </tr>`;
+      const liveMatch = LIVE_PARTIDOS.find(p =>
+        (p.game_id && x.game_id && p.game_id === x.game_id) ||
+        (p.away === x.away && p.home === x.home)
+      ) || {};
+
+      const homeCode = x.home;
+      const awayCode = x.away;
+      const proyHome = Number(x.pts_proy_home || 0);
+      const proyAway = Number(x.pts_proy_away || 0);
+      const totalProy = Number(x.total_proy || (proyHome + proyAway)).toFixed(1);
+
+      const rawHome = liveMatch.pts_home !== undefined && liveMatch.pts_home !== null ? liveMatch.pts_home : x.pts_home;
+      const rawAway = liveMatch.pts_away !== undefined && liveMatch.pts_away !== null ? liveMatch.pts_away : x.pts_away;
+      const tieneScore = rawHome !== null && rawHome !== undefined && rawAway !== null && rawAway !== undefined;
+
+      const realHome = tieneScore ? Number(rawHome) : null;
+      const realAway = tieneScore ? Number(rawAway) : null;
+      const realTotal = tieneScore ? (realHome + realAway) : null;
+      const diffTotal = tieneScore ? (realTotal - Number(totalProy)).toFixed(1) : null;
+      const pctCumpl = (tieneScore && Number(totalProy) > 0)
+        ? Math.max(0, Math.min(100, Math.round((realTotal / Number(totalProy)) * 100)))
+        : 0;
+
+      const esLive = Boolean(liveMatch.es_live || x.es_live);
+      const estadoTxt = liveMatch.status_text || x.status_text || 'Programado';
+      const diffColor = !tieneScore ? '#94a3b8' : (Number(diffTotal) >= 0 ? '#4ade80' : '#fbbf24');
+      const barColor = !tieneScore ? '#38bdf8' : (Number(diffTotal) >= 0 ? '#22c55e' : '#eab308');
+
+      return `<div class="proj-card ${esLive ? 'is-live' : ''}">
+        <div class="proj-top">
+          <span><strong>${homeCode} (Local) vs ${awayCode} (Visita)</strong> · H2H: ${x.h2h_muestra || 0} PJ</span>
+          <span>${estadoTxt}${esLive ? '<span class="live-badge">LIVE</span>' : ''}</span>
+        </div>
+
+        <div class="proj-sides">
+          <div class="proj-side left">
+            <div class="proj-role">Local · Div #${x.rk_div_home || '-'}</div>
+            <div class="proj-team-code">${homeCode}</div>
+            <div class="proj-pts-big" title="Puntos proyectados Local">${proyHome.toFixed(1)} <span style="font-size:11px;font-weight:600;color:#94a3b8">PROY</span></div>
+            <div class="proj-pts-real">Actual: <strong>${tieneScore ? realHome : '--'}</strong> pts</div>
+          </div>
+
+          <div class="proj-center">
+            <div class="proj-total-box">
+              <div style="font-size:10px;font-weight:700;color:#7dd3fc">TOTAL PROY.</div>
+              <div style="font-size:20px;font-weight:800;color:#fff">${Number(totalProy).toFixed(1)}</div>
+            </div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:6px">
+              H2H: ${Number(x.h2h_pts_home || 0).toFixed(1)} - ${Number(x.h2h_pts_away || 0).toFixed(1)}
+            </div>
+          </div>
+
+          <div class="proj-side right">
+            <div class="proj-role">Visitante · Div #${x.rk_div_away || '-'}</div>
+            <div class="proj-team-code">${awayCode}</div>
+            <div class="proj-pts-big" title="Puntos proyectados Visitante">${proyAway.toFixed(1)} <span style="font-size:11px;font-weight:600;color:#94a3b8">PROY</span></div>
+            <div class="proj-pts-real">Actual: <strong>${tieneScore ? realAway : '--'}</strong> pts</div>
+          </div>
+        </div>
+
+        <div class="proj-tracker">
+          <div class="proj-tracker-head">
+            <span>Resultado actual: <strong>${tieneScore ? `${homeCode} ${realHome} - ${realAway} ${awayCode} (Total: ${realTotal})` : 'Aún sin marcador'}</strong></span>
+            <span style="color:${diffColor};font-weight:700">${tieneScore ? `${Number(diffTotal) >= 0 ? '+' : ''}${diffTotal} vs Proy. (${pctCumpl}%)` : 'Esperando inicio'}</span>
+          </div>
+          <div class="proj-bar-bg">
+            <div class="proj-bar-fill" style="width:${pctCumpl}%;background:${barColor}"></div>
+          </div>
+        </div>
+      </div>`;
     }).join('')
-  }</tbody></table>`;
+  }</div>`;
 }
 
 function cambiarTab(tab) {
