@@ -153,7 +153,7 @@ def minutos_jugados_espn(min_str):
 
 
 def obtener_partidos_fecha_espn(fecha_yyyymmdd):
-    url = f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={fecha_yyyymmdd}"
+    url = f"https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={fecha_yyyymmdd}"
     partidos = []
     equipos = set()
     partidos_estado = []
@@ -583,8 +583,8 @@ def calcular_resumen_puntos_equipos(team_pts_hist, tg_pts):
         pj_eq = len(juegos) if juegos else int(tg_pts.get(eq, 0) or 0)
         pts_for_tot = sum(int(x.get("pts_for", 0) or 0) for x in juegos)
         pts_ag_tot = sum(int(x.get("pts_against", 0) or 0) for x in juegos)
-        ppg_eq = round(pts_for_tot / pj_eq, 1) if pj_eq > 0 and juegos else 0.0
-        opp_ppg = round(pts_ag_tot / pj_eq, 1) if pj_eq > 0 and juegos else 0.0
+        ppg_eq = round(pts_for_tot / len(juegos), 1) if juegos else 0.0
+        opp_ppg = round(pts_ag_tot / len(juegos), 1) if juegos else 0.0
         cp, cs, en = TEAM_COLORS.get(eq, ("#38bdf8", "#94a3b8", eq))
         resumen[eq] = {
             "equipo": eq,
@@ -592,9 +592,10 @@ def calcular_resumen_puntos_equipos(team_pts_hist, tg_pts):
             "color_prim": cp,
             "color_sec": cs,
             "pj_equipo": pj_eq,
+            "juegos_con_marcador": len(juegos),
             "pts_pg_equipo": ppg_eq,
             "pts_contra_pg": opp_ppg,
-            "diff_pg": round(ppg_eq - opp_ppg, 1) if pj_eq > 0 and juegos else 0.0,
+            "diff_pg": round(ppg_eq - opp_ppg, 1) if juegos else 0.0,
         }
     return resumen
 
@@ -733,6 +734,29 @@ def construir_proyecciones_jornada(partidos_estado, team_pts_hist, hoy_local):
         })
 
     return proyecciones
+
+
+def _limpiar_juegos_unicos(juegos, campo_stat):
+    vistos = set()
+    limpios = []
+    for j in (juegos or []):
+        if not isinstance(j, dict):
+            continue
+        gid = str(j.get("game_id") or "").strip()
+        fecha = str(j.get("fecha") or "").strip()
+        val = j.get(campo_stat)
+        if val is None:
+            continue
+        clave = gid if gid else f"{fecha}_{len(limpios)}_{val}"
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+        limpios.append({
+            "game_id": gid,
+            "fecha": fecha,
+            campo_stat: int(val),
+        })
+    return limpios
 
 
 def recalcular_jugadores_puntos(base, equipos_hoy, resumen_equipos):
@@ -891,12 +915,12 @@ def recalcular_jugadores_asistencias(ast_base, equipos_hoy, resumen_equipos):
     for pid_str, info in historial.items():
         pid = int(pid_str)
         eq = normalizar_equipo(info.get("equipo", ""))
-        juegos = info.get("juegos", [])
+        juegos = _limpiar_juegos_unicos(info.get("juegos", []), "ast")
         if not eq or not juegos:
             continue
 
         pj = len(juegos)
-        tpj = int(team_games.get(eq, pj))
+        tpj = max(pj, int(team_games.get(eq, pj) or pj))
         if tpj <= 0 or pj <= 0:
             continue
 
@@ -914,13 +938,20 @@ def recalcular_jugadores_asistencias(ast_base, equipos_hoy, resumen_equipos):
         p7 = round((sum(1 for x in ast_list if x >= 7) / pj) * 100.0, 1)
 
         max_a = max(ast_list)
+        freq = {}
+        bajo_umbral = sum(1 for x in ast_list if x < 5)
+        if bajo_umbral > 0:
+            freq["<5"] = bajo_umbral
         max_freq_key = max(5, max_a)
-        freq = {str(k): sum(1 for x in ast_list if x == k) for k in range(5, max_freq_key + 1)}
+        for k in range(5, max_freq_key + 1):
+            freq[str(k)] = sum(1 for x in ast_list if x == k)
 
         fechas_j = [x.get("fecha", "") for x in juegos if x.get("fecha")]
-        ult_pj = info.get("ultimo_partido", "")
+        ult_pj = ""
         for f_c in fechas_j:
             ult_pj = fecha_mas_reciente(ult_pj, f_c)
+        if not ult_pj:
+            ult_pj = info.get("ultimo_partido", "")
 
         cp, cs, en = TEAM_COLORS.get(eq, ("#38bdf8", "#94a3b8", eq))
         foto_url = info.get("foto") or f"https://cdn.nba.com/headshots/nba/latest/1040x760/{pid}.png"
@@ -961,12 +992,12 @@ def recalcular_jugadores_rebotes(reb_base, equipos_hoy, resumen_equipos):
     for pid_str, info in historial.items():
         pid = int(pid_str)
         eq = normalizar_equipo(info.get("equipo", ""))
-        juegos = info.get("juegos", [])
+        juegos = _limpiar_juegos_unicos(info.get("juegos", []), "reb")
         if not eq or not juegos:
             continue
 
         pj = len(juegos)
-        tpj = int(team_games.get(eq, pj))
+        tpj = max(pj, int(team_games.get(eq, pj) or pj))
         if tpj <= 0 or pj <= 0:
             continue
 
@@ -984,13 +1015,20 @@ def recalcular_jugadores_rebotes(reb_base, equipos_hoy, resumen_equipos):
         p9 = round((sum(1 for x in reb_list if x >= 9) / pj) * 100.0, 1)
 
         max_r = max(reb_list)
+        freq = {}
+        bajo_umbral = sum(1 for x in reb_list if x < 7)
+        if bajo_umbral > 0:
+            freq["<7"] = bajo_umbral
         max_freq_key = max(7, max_r)
-        freq = {str(k): sum(1 for x in reb_list if x == k) for k in range(7, max_freq_key + 1)}
+        for k in range(7, max_freq_key + 1):
+            freq[str(k)] = sum(1 for x in reb_list if x == k)
 
         fechas_j = [x.get("fecha", "") for x in juegos if x.get("fecha")]
-        ult_pj = info.get("ultimo_partido", "")
+        ult_pj = ""
         for f_c in fechas_j:
             ult_pj = fecha_mas_reciente(ult_pj, f_c)
+        if not ult_pj:
+            ult_pj = info.get("ultimo_partido", "")
 
         cp, cs, en = TEAM_COLORS.get(eq, ("#38bdf8", "#94a3b8", eq))
         foto_url = info.get("foto") or f"https://cdn.nba.com/headshots/nba/latest/1040x760/{pid}.png"
