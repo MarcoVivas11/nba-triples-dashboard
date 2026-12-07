@@ -736,7 +736,8 @@ def construir_proyecciones_jornada(partidos_estado, team_pts_hist, hoy_local):
     return proyecciones
 
 
-def _limpiar_juegos_unicos(juegos, campo_stat):
+def _juegos_oficiales_limpios(juegos, campo_stat):
+    """Filtra registros oficiales únicos por game_id sin rellenar ni alterar valores."""
     vistos = set()
     limpios = []
     for j in (juegos or []):
@@ -747,7 +748,7 @@ def _limpiar_juegos_unicos(juegos, campo_stat):
         val = j.get(campo_stat)
         if val is None:
             continue
-        clave = gid if gid else f"{fecha}_{len(limpios)}_{val}"
+        clave = gid if gid else f"{fecha}_{len(limpios)}"
         if clave in vistos:
             continue
         vistos.add(clave)
@@ -757,6 +758,23 @@ def _limpiar_juegos_unicos(juegos, campo_stat):
             campo_stat: int(val),
         })
     return limpios
+
+
+def _pj_oficial_equipo(eq, tg_rubro, tg_pts, tg_3p, hist_pts, hist_3p, pj_jugador_minimo):
+    """Usa la base oficial de partidos del equipo compartida con Puntos y Triples."""
+    conteos = [pj_jugador_minimo]
+    for mapa in (tg_pts, tg_3p, tg_rubro):
+        if isinstance(mapa, dict) and eq in mapa:
+            try:
+                conteos.append(int(mapa[eq] or 0))
+            except Exception:
+                pass
+    for hist in (hist_pts, hist_3p):
+        if isinstance(hist, dict):
+            for info in hist.values():
+                if normalizar_equipo((info or {}).get("equipo", "")) == eq:
+                    conteos.append(len((info or {}).get("juegos") or []))
+    return max(conteos) if conteos else pj_jugador_minimo
 
 
 def recalcular_jugadores_puntos(base, equipos_hoy, resumen_equipos):
@@ -907,7 +925,7 @@ def recalcular_jugadores_triples(triples_base, equipos_hoy, resumen_equipos):
     return elegibles
 
 
-def recalcular_jugadores_asistencias(ast_base, equipos_hoy, resumen_equipos):
+def recalcular_jugadores_asistencias(ast_base, equipos_hoy, resumen_equipos, tg_pts=None, tg_3p=None, hist_pts=None, hist_3p=None):
     team_games = ast_base.get("team_games", {})
     historial = ast_base.get("historial_asistencias", {})
     elegibles = []
@@ -915,12 +933,12 @@ def recalcular_jugadores_asistencias(ast_base, equipos_hoy, resumen_equipos):
     for pid_str, info in historial.items():
         pid = int(pid_str)
         eq = normalizar_equipo(info.get("equipo", ""))
-        juegos = _limpiar_juegos_unicos(info.get("juegos", []), "ast")
+        juegos = _juegos_oficiales_limpios(info.get("juegos", []), "ast")
         if not eq or not juegos:
             continue
 
         pj = len(juegos)
-        tpj = max(pj, int(team_games.get(eq, pj) or pj))
+        tpj = _pj_oficial_equipo(eq, team_games, tg_pts or {}, tg_3p or {}, hist_pts or {}, hist_3p or {}, pj)
         if tpj <= 0 or pj <= 0:
             continue
 
@@ -984,7 +1002,7 @@ def recalcular_jugadores_asistencias(ast_base, equipos_hoy, resumen_equipos):
     return elegibles
 
 
-def recalcular_jugadores_rebotes(reb_base, equipos_hoy, resumen_equipos):
+def recalcular_jugadores_rebotes(reb_base, equipos_hoy, resumen_equipos, tg_pts=None, tg_3p=None, hist_pts=None, hist_3p=None):
     team_games = reb_base.get("team_games", {})
     historial = reb_base.get("historial_rebotes", {})
     elegibles = []
@@ -992,12 +1010,12 @@ def recalcular_jugadores_rebotes(reb_base, equipos_hoy, resumen_equipos):
     for pid_str, info in historial.items():
         pid = int(pid_str)
         eq = normalizar_equipo(info.get("equipo", ""))
-        juegos = _limpiar_juegos_unicos(info.get("juegos", []), "reb")
+        juegos = _juegos_oficiales_limpios(info.get("juegos", []), "reb")
         if not eq or not juegos:
             continue
 
         pj = len(juegos)
-        tpj = max(pj, int(team_games.get(eq, pj) or pj))
+        tpj = _pj_oficial_equipo(eq, team_games, tg_pts or {}, tg_3p or {}, hist_pts or {}, hist_3p or {}, pj)
         if tpj <= 0 or pj <= 0:
             continue
 
@@ -1309,7 +1327,9 @@ def sincronizar_todo():
     base_ast["generado"] = ahora.strftime("%d/%m/%Y %I:%M %p")
     if corte_real:
         base_ast["corte"] = corte_real
-    base_ast["jugadores"] = recalcular_jugadores_asistencias(base_ast, eq_sorted, resumen_equipos)
+    base_ast["jugadores"] = recalcular_jugadores_asistencias(
+        base_ast, eq_sorted, resumen_equipos, tg_pts=tg_pts, tg_3p=tg_3p, hist_pts=hist_pts, hist_3p=hist_3p
+    )
     with open(ASISTENCIAS_FILE, "w", encoding="utf-8") as f:
         json.dump(base_ast, f, ensure_ascii=False)
 
@@ -1322,7 +1342,9 @@ def sincronizar_todo():
     base_reb["generado"] = ahora.strftime("%d/%m/%Y %I:%M %p")
     if corte_real:
         base_reb["corte"] = corte_real
-    base_reb["jugadores"] = recalcular_jugadores_rebotes(base_reb, eq_sorted, resumen_equipos)
+    base_reb["jugadores"] = recalcular_jugadores_rebotes(
+        base_reb, eq_sorted, resumen_equipos, tg_pts=tg_pts, tg_3p=tg_3p, hist_pts=hist_pts, hist_3p=hist_3p
+    )
     with open(REBOTES_FILE, "w", encoding="utf-8") as f:
         json.dump(base_reb, f, ensure_ascii=False)
 
