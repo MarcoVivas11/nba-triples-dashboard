@@ -368,11 +368,11 @@ function renderTriples(q, soloHoy, eq, ord) {
   );
 
   const cmp = {
-    p2: (a, b) => b.prob_2 - a.prob_2 || b.prob_1 - a.prob_1,
-    p1: (a, b) => b.prob_1 - a.prob_1 || b.prob_2 - a.prob_2,
-    p3: (a, b) => b.prob_3 - a.prob_3 || b.prob_2 - a.prob_2,
-    vol: (a, b) => b.tpa_pj - a.tpa_pj,
-    abc: (a, b) => a.equipo.localeCompare(b.equipo) || b.prob_2 - a.prob_2
+    p2: (a, b) => (Number(b.prob_1 || 0) - Number(a.prob_1 || 0)) || (Number(b.prob_2 || 0) - Number(a.prob_2 || 0)) || (Number(b.prob_3 || 0) - Number(a.prob_3 || 0)),
+    p1: (a, b) => (Number(b.prob_1 || 0) - Number(a.prob_1 || 0)) || (Number(b.prob_2 || 0) - Number(a.prob_2 || 0)),
+    p3: (a, b) => (Number(b.prob_3 || 0) - Number(a.prob_3 || 0)) || (Number(b.prob_2 || 0) - Number(a.prob_2 || 0)),
+    vol: (a, b) => Number(b.tpa_pj || 0) - Number(a.tpa_pj || 0),
+    abc: (a, b) => a.equipo.localeCompare(b.equipo) || (Number(b.prob_1 || 0) - Number(a.prob_1 || 0))
   };
   L.sort(cmp[ord] || cmp.p2);
   if (soloHoy === 'hoy') {
@@ -436,13 +436,13 @@ function renderPuntos(q, soloHoy, eq, ord) {
   );
 
   const cmp = {
-    p2: (a, b) => ((b.intervalos?.['15-24']?.pct || 0) - (a.intervalos?.['15-24']?.pct || 0)) || (b.ppg - a.ppg),
+    p2: (a, b) => (Number(b.ppg || 0) - Number(a.ppg || 0)) || ((Number(b.intervalos?.['25+']?.pct || 0)) - (Number(a.intervalos?.['25+']?.pct || 0))) || (Number(b.max_pts || 0) - Number(a.max_pts || 0)),
     p1: (a, b) => ((b.intervalos?.['0-14']?.pct || 0) - (a.intervalos?.['0-14']?.pct || 0)) || (b.ppg - a.ppg),
     p3: (a, b) => ((b.intervalos?.['25+']?.pct || 0) - (a.intervalos?.['25+']?.pct || 0)) || (b.ppg - a.ppg),
     vol: (a, b) => b.ppg - a.ppg,
     abc: (a, b) => a.equipo.localeCompare(b.equipo) || (b.ppg - a.ppg)
   };
-  L.sort(cmp[ord] || cmp.vol);
+  L.sort(cmp[ord] || cmp.p2);
   if (soloHoy === 'hoy') {
     L = L.slice(0, 15);
   }
@@ -511,11 +511,11 @@ function renderAstReb(modo, q, soloHoy, eq, ord) {
   const sufFreq = esAst ? 'A' : 'R';
 
   const cmp = {
-    p2: (a, b) => (Number(b[fB] || 0) - Number(a[fB] || 0)) || (Number(b[fA] || 0) - Number(a[fA] || 0)),
+    p2: (a, b) => (Number(b[fProm] || 0) - Number(a[fProm] || 0)) || (Number(b[fB] || 0) - Number(a[fB] || 0)) || (Number(b[fA] || 0) - Number(a[fA] || 0)),
     p1: (a, b) => (Number(b[fA] || 0) - Number(a[fA] || 0)) || (Number(b[fB] || 0) - Number(a[fB] || 0)),
     p3: (a, b) => (Number(b[fC] || 0) - Number(a[fC] || 0)) || (Number(b[fB] || 0) - Number(a[fB] || 0)),
     vol: (a, b) => Number(b[fProm] || 0) - Number(a[fProm] || 0),
-    abc: (a, b) => a.equipo.localeCompare(b.equipo) || (Number(b[fB] || 0) - Number(a[fB] || 0))
+    abc: (a, b) => a.equipo.localeCompare(b.equipo) || (Number(b[fProm] || 0) - Number(a[fProm] || 0))
   };
   L.sort(cmp[ord] || cmp.p2);
   if (soloHoy === 'hoy') {
