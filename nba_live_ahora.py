@@ -11,7 +11,7 @@ import requests
 TZ_LOCAL = ZoneInfo("America/Caracas")
 SEASON = "2026-27"
 SEASON_START_DATE = datetime(2026, 10, 20, tzinfo=TZ_LOCAL).date()
-MAX_NEW_GAMES_PER_RUN = 350
+MAX_NEW_GAMES_PER_RUN = 25
 
 BASE_FILE = "nba_base.json"
 PUNTOS_FILE = "nba_puntos.json"
@@ -673,13 +673,12 @@ def armar_asistencias(base, equipos_hoy, resumen_equipos):
         elegibles.append({
             "player_id": int(pid_str),
             "foto": info.get("foto") or f"https://cdn.nba.com/headshots/nba/latest/1040x760/{pid_str}.png",
+            "jugador": info.get("jugador", ""),
             "equipo": eq,
             "equipo_nombre": en,
-            "juega_hoy": eq in hoy_set,
             "color_prim": cp,
             "color_sec": cs,
-            "jugador": info.get("jugador", ""),
-            "ultimo_partido": ult_pj,
+            "juega_hoy": eq in hoy_set,
             "pj": pj,
             "team_pj": tpj,
             "pj_str": f"{pj}/{tpj}",
@@ -732,13 +731,12 @@ def armar_rebotes(base, equipos_hoy, resumen_equipos):
         elegibles.append({
             "player_id": int(pid_str),
             "foto": info.get("foto") or f"https://cdn.nba.com/headshots/nba/latest/1040x760/{pid_str}.png",
+            "jugador": info.get("jugador", ""),
             "equipo": eq,
             "equipo_nombre": en,
-            "juega_hoy": eq in hoy_set,
             "color_prim": cp,
             "color_sec": cs,
-            "jugador": info.get("jugador", ""),
-            "ultimo_partido": ult_pj,
+            "juega_hoy": eq in hoy_set,
             "pj": pj,
             "team_pj": tpj,
             "pj_str": f"{pj}/{tpj}",
