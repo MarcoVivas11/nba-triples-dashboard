@@ -153,7 +153,7 @@ def minutos_jugados_espn(min_str):
 
 
 def obtener_partidos_fecha_espn(fecha_yyyymmdd):
-    url = f"https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={fecha_yyyymmdd}"
+    url = f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={fecha_yyyymmdd}"
     partidos = []
     equipos = set()
     partidos_estado = []
@@ -518,35 +518,45 @@ def sincronizar_historial_espn(
     )
 
     cursor = hoy_local
-    while cursor >= SEASON_START_DATE and procesados < MAX_ESPN_GAMES_PER_RUN:
+    while cursor >= SEASON_START_DATE:
         fecha_yyyymmdd = cursor.strftime("%Y%m%d")
         fecha_txt = cursor.strftime("%d/%m/%Y")
         _, _, _, finalizados = obtener_partidos_fecha_espn(fecha_yyyymmdd)
 
         for ev in finalizados:
-            if procesados >= MAX_ESPN_GAMES_PER_RUN:
-                break
             ev_id = ev.get("event_id")
             if not ev_id:
                 continue
             gid = f"ESPN_{ev_id}"
+            away = normalizar_equipo(ev.get("away"))
+            home = normalizar_equipo(ev.get("home"))
+            pts_away = ev.get("pts_away")
+            pts_home = ev.get("pts_home")
+
+            if away and home and pts_away is not None and pts_home is not None:
+                tiene_away = any(j.get("game_id") == gid for j in ((team_pts_hist.get(away) or {}).get("juegos") or []))
+                tiene_home = any(j.get("game_id") == gid for j in ((team_pts_hist.get(home) or {}).get("juegos") or []))
+                if not tiene_away:
+                    registrar_puntos_equipo_juego(team_pts_hist, gid, fecha_txt, away, pts_away, pts_home, rival=home, es_local=False)
+                if not tiene_home:
+                    registrar_puntos_equipo_juego(team_pts_hist, gid, fecha_txt, home, pts_home, pts_away, rival=away, es_local=True)
+
+            if procesados >= MAX_ESPN_GAMES_PER_RUN:
+                continue
+
             ya_procesado = (
                 gid in games_pts
                 and gid in games_3p
                 and gid in games_ast
                 and gid in games_reb
             )
-            falta_pts_eq = (
-                ev.get("away") in TEAM_COLORS
-                and not any(j.get("game_id") == gid for j in (team_pts_hist.get(ev["away"], {}).get("juegos") or []))
-            )
-            if ya_procesado and not faltan_fotos and not falta_pts_eq:
+            if ya_procesado and not faltan_fotos:
                 continue
             try:
                 procesar_evento_espn(
                     ev_id=ev_id,
-                    away=ev["away"],
-                    home=ev["home"],
+                    away=away,
+                    home=home,
                     fecha_txt=fecha_txt,
                     games_pts=games_pts,
                     games_3p=games_3p,
@@ -561,9 +571,9 @@ def sincronizar_historial_espn(
                     tg_ast=tg_ast,
                     tg_reb=tg_reb,
                     team_pts_hist=team_pts_hist,
-                    pts_away=ev.get("pts_away"),
-                    pts_home=ev.get("pts_home"),
-                    solo_fotos=ya_procesado and not falta_pts_eq and faltan_fotos,
+                    pts_away=pts_away,
+                    pts_home=pts_home,
+                    solo_fotos=ya_procesado and faltan_fotos,
                 )
                 procesados += 1
                 time.sleep(0.2)
@@ -579,12 +589,25 @@ def calcular_resumen_puntos_equipos(team_pts_hist, tg_pts):
     for eq in sorted(equipos_todos):
         if eq not in TEAM_COLORS:
             continue
-        juegos = (team_pts_hist.get(eq) or {}).get("juegos") or []
-        pj_eq = len(juegos) if juegos else int(tg_pts.get(eq, 0) or 0)
-        pts_for_tot = sum(int(x.get("pts_for", 0) or 0) for x in juegos)
-        pts_ag_tot = sum(int(x.get("pts_against", 0) or 0) for x in juegos)
-        ppg_eq = round(pts_for_tot / len(juegos), 1) if juegos else 0.0
-        opp_ppg = round(pts_ag_tot / len(juegos), 1) if juegos else 0.0
+        juegos = [
+            j for j in ((team_pts_hist.get(eq) or {}).get("juegos") or [])
+            if isinstance(j, dict) and j.get("pts_for") is not None and j.get("pts_against") is not None
+        ]
+        pj_hist = len(juegos)
+        pj_tg = int(tg_pts.get(eq, 0) or 0)
+        pj_eq = max(pj_hist, pj_tg)
+
+        if pj_hist > 0:
+            pts_for_tot = sum(int(x.get("pts_for", 0) or 0) for x in juegos)
+            pts_ag_tot = sum(int(x.get("pts_against", 0) or 0) for x in juegos)
+            ppg_eq = round(pts_for_tot / pj_hist, 1)
+            opp_ppg = round(pts_ag_tot / pj_hist, 1)
+            diff_pg = round(ppg_eq - opp_ppg, 1)
+        else:
+            ppg_eq = 0.0
+            opp_ppg = 0.0
+            diff_pg = 0.0
+
         cp, cs, en = TEAM_COLORS.get(eq, ("#38bdf8", "#94a3b8", eq))
         resumen[eq] = {
             "equipo": eq,
@@ -592,10 +615,10 @@ def calcular_resumen_puntos_equipos(team_pts_hist, tg_pts):
             "color_prim": cp,
             "color_sec": cs,
             "pj_equipo": pj_eq,
-            "juegos_con_marcador": len(juegos),
+            "juegos_con_marcador": pj_hist,
             "pts_pg_equipo": ppg_eq,
             "pts_contra_pg": opp_ppg,
-            "diff_pg": round(ppg_eq - opp_ppg, 1) if juegos else 0.0,
+            "diff_pg": diff_pg,
         }
     return resumen
 
@@ -736,27 +759,22 @@ def construir_proyecciones_jornada(partidos_estado, team_pts_hist, hoy_local):
     return proyecciones
 
 
-def _juegos_oficiales_limpios(juegos, campo_stat):
+def _juegos_oficiales_limpios(juegos, campo_stat=None):
     """Filtra registros oficiales únicos por game_id sin rellenar ni alterar valores."""
     vistos = set()
     limpios = []
     for j in (juegos or []):
         if not isinstance(j, dict):
             continue
+        if campo_stat is not None and j.get(campo_stat) is None:
+            continue
         gid = str(j.get("game_id") or "").strip()
         fecha = str(j.get("fecha") or "").strip()
-        val = j.get(campo_stat)
-        if val is None:
-            continue
         clave = gid if gid else f"{fecha}_{len(limpios)}"
         if clave in vistos:
             continue
         vistos.add(clave)
-        limpios.append({
-            "game_id": gid,
-            "fecha": fecha,
-            campo_stat: int(val),
-        })
+        limpios.append(dict(j))
     return limpios
 
 
@@ -785,7 +803,7 @@ def recalcular_jugadores_puntos(base, equipos_hoy, resumen_equipos):
     for pid_str, info in historial.items():
         pid = int(pid_str)
         eq = normalizar_equipo(info.get("equipo", ""))
-        juegos = info.get("juegos", [])
+        juegos = _juegos_oficiales_limpios(info.get("juegos", []), "pts")
         if not eq or not juegos:
             continue
 
@@ -862,7 +880,7 @@ def recalcular_jugadores_triples(triples_base, equipos_hoy, resumen_equipos):
     for pid_str, info in historial.items():
         pid = int(pid_str)
         eq = normalizar_equipo(info.get("equipo", ""))
-        juegos = info.get("juegos", [])
+        juegos = _juegos_oficiales_limpios(info.get("juegos", []), "tpm")
         if not eq or not juegos:
             continue
 
