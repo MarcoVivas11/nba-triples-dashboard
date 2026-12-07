@@ -11,7 +11,7 @@ import requests
 TZ_LOCAL = ZoneInfo("America/Caracas")
 SEASON = "2026-27"
 SEASON_START_DATE = datetime(2026, 10, 20, tzinfo=TZ_LOCAL).date()
-MAX_NEW_GAMES_PER_RUN = 25
+MAX_NEW_GAMES_PER_RUN = 400
 
 BASE_FILE = "nba_base.json"
 PUNTOS_FILE = "nba_puntos.json"
@@ -384,7 +384,7 @@ def sincronizar_base_desde_cero(base, hoy_local):
             try:
                 if ingestar_juego_oficial(base, ev, fecha_txt):
                     nuevos += 1
-                    time.sleep(0.15)
+                    time.sleep(0.1)
             except Exception as e:
                 print(f"Aviso al ingestar {ev_id}: {e}")
         cursor -= timedelta(days=1)
