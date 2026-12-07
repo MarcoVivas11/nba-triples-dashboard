@@ -577,7 +577,7 @@ def armar_puntos(base, equipos_hoy, resumen_equipos):
                 "25+": {"juegos": c_alt, "pct": round((c_alt / pj) * 100.0, 1)},
             },
         })
-    elegibles.sort(key=lambda x: (-x["ppg"], x["jugador"]))
+    elegibles.sort(key=lambda x: (-x["ppg"], -x["intervalos"]["25+"]["pct"], -x["max_pts"], x["jugador"]))
     return elegibles
 
 
@@ -633,7 +633,7 @@ def armar_triples(base, equipos_hoy, resumen_equipos):
             "max_3pm": max_t,
             "freq": freq,
         })
-    elegibles.sort(key=lambda x: (-x["prob_2"], -x["prob_1"], x["jugador"]))
+    elegibles.sort(key=lambda x: (-x["prob_1"], -x["prob_2"], -x["prob_3"], -x["tpm_pj"], x["jugador"]))
     return elegibles
 
 
@@ -691,7 +691,7 @@ def armar_asistencias(base, equipos_hoy, resumen_equipos):
             "max_ast": max_a,
             "freq": freq,
         })
-    elegibles.sort(key=lambda x: (-x["prob_6"], -x["prob_5"], -x["apg"], x["jugador"]))
+    elegibles.sort(key=lambda x: (-x["apg"], -x["prob_6"], -x["prob_5"], x["jugador"]))
     return elegibles
 
 
@@ -749,7 +749,7 @@ def armar_rebotes(base, equipos_hoy, resumen_equipos):
             "max_reb": max_r,
             "freq": freq,
         })
-    elegibles.sort(key=lambda x: (-x["prob_8"], -x["prob_7"], -x["rpg"], x["jugador"]))
+    elegibles.sort(key=lambda x: (-x["rpg"], -x["prob_8"], -x["prob_7"], x["jugador"]))
     return elegibles
 
 
