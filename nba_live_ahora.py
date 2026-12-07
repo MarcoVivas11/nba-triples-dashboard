@@ -11,7 +11,7 @@ import requests
 TZ_LOCAL = ZoneInfo("America/Caracas")
 SEASON = "2026-27"
 SEASON_START_DATE = datetime(2026, 10, 20, tzinfo=TZ_LOCAL).date()
-MAX_ESPN_GAMES_PER_RUN = 18
+MAX_ESPN_GAMES_PER_RUN = 150
 
 PUNTOS_FILE = "nba_puntos.json"
 TRIPLES_FILE = "nba_triples.json"
@@ -516,6 +516,8 @@ def sincronizar_historial_espn(
         or any(not v.get("foto") for v in hist_ast.values())
         or any(not v.get("foto") for v in hist_reb.values())
     )
+    incluir_ast_faltantes = len(hist_ast) < 15
+    incluir_reb_faltantes = len(hist_reb) < 15
 
     cursor = hoy_local
     while cursor >= SEASON_START_DATE:
@@ -543,6 +545,11 @@ def sincronizar_historial_espn(
 
             if procesados >= MAX_ESPN_GAMES_PER_RUN:
                 continue
+
+            if incluir_ast_faltantes:
+                games_ast.discard(gid)
+            if incluir_reb_faltantes:
+                games_reb.discard(gid)
 
             ya_procesado = (
                 gid in games_pts
