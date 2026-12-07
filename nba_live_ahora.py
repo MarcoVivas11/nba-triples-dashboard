@@ -761,71 +761,80 @@ def sincronizar_todo():
     partidos_hoy, equipos_hoy, partidos_estado, _ = obtener_scoreboard_espn(ahora.strftime("%Y%m%d"))
     vivo_jugadores = {}
 
-    try:
-        sb = scoreboard.ScoreBoard()
-        games = sb.get_dict().get("scoreboard", {}).get("games", [])
-        if games:
-            partidos_hoy = []
-            equipos_hoy = set()
-            partidos_estado = []
-            for g in games:
-                gid = str(g.get("gameId") or "")
-                status_text = str(g.get("gameStatusText", "")).strip()
-                game_status = g.get("gameStatus")
-                es_live = (game_status == 2) or (
-                    "LIVE" in status_text.upper()
-                    or ("Q" in status_text.upper() and "FINAL" not in status_text.upper())
-                )
-                away = norm_eq((g.get("awayTeam") or {}).get("teamTricode", ""))
-                home = norm_eq((g.get("homeTeam") or {}).get("teamTricode", ""))
-                pts_away = (g.get("awayTeam") or {}).get("score")
-                pts_home = (g.get("homeTeam") or {}).get("score")
-                pts_away = int(pts_away) if pts_away is not None else None
-                pts_home = int(pts_home) if pts_home is not None else None
+    if ahora.hour < 12 or not partidos_hoy:
+        try:
+            sb = scoreboard.ScoreBoard()
+            games = sb.get_dict().get("scoreboard", {}).get("games", [])
+            if games:
+                candidatos_hoy = []
+                candidatos_equipos = set()
+                candidatos_estado = []
+                for g in games:
+                    gid = str(g.get("gameId") or "")
+                    status_text = str(g.get("gameStatusText", "")).strip()
+                    game_status = g.get("gameStatus")
+                    es_live = (game_status == 2) or (
+                        "LIVE" in status_text.upper()
+                        or ("Q" in status_text.upper() and "FINAL" not in status_text.upper())
+                    )
+                    away = norm_eq((g.get("awayTeam") or {}).get("teamTricode", ""))
+                    home = norm_eq((g.get("homeTeam") or {}).get("teamTricode", ""))
+                    pts_away = (g.get("awayTeam") or {}).get("score")
+                    pts_home = (g.get("homeTeam") or {}).get("score")
+                    pts_away = int(pts_away) if pts_away is not None else None
+                    pts_home = int(pts_home) if pts_home is not None else None
 
-                if away:
-                    equipos_hoy.add(away)
-                if home:
-                    equipos_hoy.add(home)
-                if away and home:
-                    partidos_hoy.append(f"{away} @ {home}")
+                    if ahora.hour >= 12 and not es_live and "FINAL" in status_text.upper() and not partidos_hoy:
+                        continue
 
-                partidos_estado.append({
-                    "game_id": gid,
-                    "matchup": f"{away} @ {home}",
-                    "away": away,
-                    "home": home,
-                    "pts_away": pts_away,
-                    "pts_home": pts_home,
-                    "status_text": status_text,
-                    "es_live": es_live,
-                })
+                    if away:
+                        candidatos_equipos.add(away)
+                    if home:
+                        candidatos_equipos.add(home)
+                    if away and home:
+                        candidatos_hoy.append(f"{away} @ {home}")
 
-                if gid and game_status in (2, 3):
-                    try:
-                        bs = boxscore.BoxScore(game_id=gid).get_dict().get("game", {})
-                        for side, tri in (("homeTeam", home), ("awayTeam", away)):
-                            for p in bs.get(side, {}).get("players", []):
-                                nombre = p.get("name", "")
-                                st = p.get("statistics", {})
-                                if nombre:
-                                    vivo_jugadores[nombre.lower()] = {
-                                        "es_live": es_live,
-                                        "equipo": tri,
-                                        "rival": home if tri == away else away,
-                                        "estado_juego": status_text,
-                                        "3pm_live": int(st.get("threePointersMade", 0) or 0),
-                                        "3pa_live": int(st.get("threePointersAttempted", 0) or 0),
-                                        "pts_live": int(st.get("points", 0) or 0),
-                                        "ast_live": int(st.get("assists", 0) or 0),
-                                        "reb_live": int(st.get("reboundsTotal", 0) or 0),
-                                        "min_live": str(st.get("minutesCalculated") or ""),
-                                    }
-                        time.sleep(0.2)
-                    except Exception:
-                        pass
-    except Exception as e:
-        print(f"Aviso en vivo: {e}")
+                    candidatos_estado.append({
+                        "game_id": gid,
+                        "matchup": f"{away} @ {home}",
+                        "away": away,
+                        "home": home,
+                        "pts_away": pts_away,
+                        "pts_home": pts_home,
+                        "status_text": status_text,
+                        "es_live": es_live,
+                    })
+
+                    if gid and game_status in (2, 3):
+                        try:
+                            bs = boxscore.BoxScore(game_id=gid).get_dict().get("game", {})
+                            for side, tri in (("homeTeam", home), ("awayTeam", away)):
+                                for p in bs.get(side, {}).get("players", []):
+                                    nombre = p.get("name", "")
+                                    st = p.get("statistics", {})
+                                    if nombre:
+                                        vivo_jugadores[nombre.lower()] = {
+                                            "es_live": es_live,
+                                            "equipo": tri,
+                                            "rival": home if tri == away else away,
+                                            "estado_juego": status_text,
+                                            "3pm_live": int(st.get("threePointersMade", 0) or 0),
+                                            "3pa_live": int(st.get("threePointersAttempted", 0) or 0),
+                                            "pts_live": int(st.get("points", 0) or 0),
+                                            "ast_live": int(st.get("assists", 0) or 0),
+                                            "reb_live": int(st.get("reboundsTotal", 0) or 0),
+                                            "min_live": str(st.get("minutesCalculated") or ""),
+                                        }
+                            time.sleep(0.2)
+                        except Exception:
+                            pass
+
+                if candidatos_hoy:
+                    partidos_hoy = candidatos_hoy
+                    equipos_hoy = candidatos_equipos
+                    partidos_estado = candidatos_estado
+        except Exception as e:
+            print(f"Aviso en vivo: {e}")
 
     eq_sorted = sorted(equipos_hoy)
     resumen_equipos = construir_resumen_equipos(base)
