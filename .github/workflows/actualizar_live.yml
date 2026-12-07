@@ -1,19 +1,19 @@
 name: Actualizar Live NBA Triples
 
 on:
-  workflow_dispatch:
   schedule:
-    # Corre cada 15 min entre 23:00 UTC y 06:59 UTC (7:00 PM a 2:59 AM hora local)
     - cron: '*/15 23,0,1,2,3,4,5,6 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  live:
+  update-live:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Descargar repositorio
+      - name: Checkout repositorio
         uses: actions/checkout@v4
 
       - name: Configurar Python
@@ -22,24 +22,22 @@ jobs:
           python-version: '3.11'
 
       - name: Instalar dependencias
-        run: pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
-      - name: Consultar partidos en vivo y estadisticas
+      - name: Ejecutar sincronizacion NBA
         run: python nba_live_ahora.py
 
-      - name: Guardar cambios en el repositorio
+      - name: Guardar y subir JSON actualizados
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add nba_live.json
-          if [ -f nba_puntos.json ]; then git add nba_puntos.json; fi
-          if [ -f nba_triples.json ]; then git add nba_triples.json; fi
-          if [ -f nba_asistencias.json ]; then git add nba_asistencias.json; fi
-          if [ -f nba_rebotes.json ]; then git add nba_rebotes.json; fi
-          if git diff --staged --quiet; then
-            echo "Sin cambios en los JSON para commitear."
-            exit 0
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add nba_base.json nba_live.json nba_puntos.json nba_triples.json nba_asistencias.json nba_rebotes.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Sync live NBA"
+            git pull --rebase
+            git push
+          else
+            echo "Sin cambios nuevos en los JSON"
           fi
-          git commit -m "Sync live NBA"
-          git pull --rebase --autostash origin "$(git rev-parse --abbrev-ref HEAD)"
-          git push
