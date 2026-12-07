@@ -11,7 +11,7 @@ import requests
 TZ_LOCAL = ZoneInfo("America/Caracas")
 SEASON = "2026-27"
 SEASON_START_DATE = datetime(2026, 10, 20, tzinfo=TZ_LOCAL).date()
-MAX_NEW_GAMES_PER_RUN = 400
+MAX_NEW_GAMES_PER_RUN = 25
 
 BASE_FILE = "nba_base.json"
 PUNTOS_FILE = "nba_puntos.json"
